@@ -106,6 +106,8 @@ export default function AdminDashboard() {
     notes: string;
   }>({ isOpen: false, reservation: null, date: "", time: "", notes: "" });
   const [isRescheduling, setIsRescheduling] = useState(false);
+  const [reservationPage, setReservationPage] = useState(1);
+  const RESERVATIONS_PER_PAGE = 10;
 
   // ── Therapists State ────────────────────────────────────────────────────────
   const [therapists, setTherapists] = useState<Therapist[]>([]);
@@ -778,6 +780,17 @@ export default function AdminDashboard() {
     return r.status === resFilter && matchesSearch;
   });
 
+  useEffect(() => {
+    setReservationPage(1);
+  }, [resFilter, searchQuery]);
+
+  const totalReservationPages = Math.max(1, Math.ceil(filteredReservations.length / RESERVATIONS_PER_PAGE));
+  const safeReservationPage = Math.min(reservationPage, totalReservationPages);
+  const paginatedReservations = filteredReservations.slice(
+    (safeReservationPage - 1) * RESERVATIONS_PER_PAGE,
+    safeReservationPage * RESERVATIONS_PER_PAGE
+  );
+
   const filteredServices = services.filter((s) => {
     const cls = getServiceClassification(s);
     if (serviceSegmentFilter !== "all" && cls !== serviceSegmentFilter) {
@@ -1124,27 +1137,28 @@ export default function AdminDashboard() {
                     </p>
                   </div>
                 ) : (
+                  <>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="bg-[#F7F3EE] border-b border-[#E8DFD8]">
-                          <th className="py-3.5 px-3.5 xl:px-4 text-xs font-bold text-[#6E5D58] uppercase tracking-wider whitespace-nowrap">Kode Booking</th>
-                          <th className="py-3.5 px-3.5 xl:px-4 text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Pelanggan</th>
-                          <th className="py-3.5 px-3.5 xl:px-4 text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Layanan</th>
-                          <th className="py-3.5 px-3.5 xl:px-4 text-xs font-bold text-[#6E5D58] uppercase tracking-wider whitespace-nowrap">Terapis</th>
-                          <th className="py-3.5 px-3.5 xl:px-4 text-xs font-bold text-[#6E5D58] uppercase tracking-wider whitespace-nowrap">Jadwal</th>
-                          <th className="py-3.5 px-3.5 xl:px-4 text-xs font-bold text-[#6E5D58] uppercase tracking-wider whitespace-nowrap">Total</th>
-                          <th className="py-3.5 px-3.5 xl:px-4 text-xs font-bold text-[#6E5D58] uppercase tracking-wider whitespace-nowrap">Status</th>
-                          <th className="py-3.5 px-3.5 xl:px-4 text-xs font-bold text-[#6E5D58] uppercase tracking-wider text-right whitespace-nowrap">Aksi</th>
+                          <th className="py-3.5 px-3 text-xs font-bold text-[#6E5D58] uppercase tracking-wider whitespace-nowrap">Kode Booking</th>
+                          <th className="py-3.5 px-3 text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Pelanggan</th>
+                          <th className="py-3.5 px-3 text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Layanan</th>
+                          <th className="py-3.5 px-3 text-xs font-bold text-[#6E5D58] uppercase tracking-wider whitespace-nowrap">Terapis</th>
+                          <th className="py-3.5 px-3 text-xs font-bold text-[#6E5D58] uppercase tracking-wider whitespace-nowrap">Jadwal</th>
+                          <th className="py-3.5 px-3 text-xs font-bold text-[#6E5D58] uppercase tracking-wider whitespace-nowrap">Total</th>
+                          <th className="py-3.5 px-3 text-xs font-bold text-[#6E5D58] uppercase tracking-wider whitespace-nowrap">Status</th>
+                          <th className="py-3.5 px-3 text-xs font-bold text-[#6E5D58] uppercase tracking-wider text-right whitespace-nowrap">Aksi</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#E8DFD8]">
-                        {filteredReservations.map((r) => (
+                        {paginatedReservations.map((r) => (
                           <tr key={r.id} className="hover:bg-[#FAF7F2] transition-colors align-top">
-                            <td className="py-4 px-3.5 xl:px-4 whitespace-nowrap">
+                            <td className="py-4 px-3 whitespace-nowrap">
                               <span className="font-mono font-bold text-[#3A2622] text-xs xl:text-sm whitespace-nowrap tabular-nums">{r.booking_code}</span>
                             </td>
-                            <td className="py-4 px-3.5 xl:px-4 min-w-[180px]">
+                            <td className="py-4 px-3 min-w-[155px]">
                               <p className="font-semibold text-[#3A2622] text-sm flex items-center gap-2">
                                 {r.user?.name}
                               </p>
@@ -1196,39 +1210,39 @@ export default function AdminDashboard() {
                                 </span>
                               )}
                             </td>
-                            <td className="py-4 px-3.5 xl:px-4 min-w-[140px] max-w-[200px]">
+                            <td className="py-4 px-3 min-w-[125px] max-w-[180px]">
                               <p className="font-medium text-[#3A2622] text-sm leading-snug">{r.service?.name}</p>
                               <p className="text-xs text-[#6E5D58]">{r.service?.duration_minutes} Menit</p>
                             </td>
-                            <td className="py-4 px-3.5 xl:px-4 whitespace-nowrap">
+                            <td className="py-4 px-3 whitespace-nowrap">
                               <p className="font-semibold text-[#3A2622] text-sm">{r.therapist?.name ?? 'Otomatis'}</p>
                               <p className="text-[10px] text-[#6E5D58] font-bold uppercase tracking-wider mt-0.5">Staff Mayesha</p>
                             </td>
-                            <td className="py-4 px-3.5 xl:px-4 whitespace-nowrap">
-                              <p className="font-medium text-[#3A2622] text-sm flex items-center gap-1.5 whitespace-nowrap">
+                            <td className="py-4 px-3 whitespace-nowrap">
+                              <p className="font-medium text-[#3A2622] text-sm whitespace-nowrap">
                                 {new Date(r.reservation_date).toLocaleDateString("id-ID", {
                                   weekday: "short",
                                   day: "numeric",
                                   month: "short",
                                   year: "numeric",
                                 })}
-                                {r.is_rescheduled && (
-                                  <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 border border-amber-300 font-bold uppercase tracking-wider inline-flex items-center gap-0.5">
-                                    <RefreshCw size={9} /> Rescheduled
-                                  </span>
-                                )}
                               </p>
                               <p className="text-xs text-[#6E5D58] flex items-center gap-1 mt-0.5">
                                 <Clock size={12} /> {r.start_time.substring(0, 5)} - {r.end_time.substring(0, 5)}
                               </p>
+                              {r.is_rescheduled && (
+                                <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-semibold uppercase tracking-wider inline-flex items-center gap-1 mt-1">
+                                  <RefreshCw size={9} /> Rescheduled
+                                </span>
+                              )}
                             </td>
-                            <td className="py-4 px-3.5 xl:px-4 whitespace-nowrap">
+                            <td className="py-4 px-3 whitespace-nowrap">
                               <span className="font-bold text-[#3A2622] text-sm whitespace-nowrap tabular-nums">
                                 Rp {r.total_price.toLocaleString("id-ID")}
                               </span>
                             </td>
-                            <td className="py-4 px-3.5 xl:px-4 whitespace-nowrap">{getStatusBadge(r.status)}</td>
-                            <td className="py-4 px-3.5 xl:px-4 text-right whitespace-nowrap">
+                            <td className="py-4 px-3 whitespace-nowrap">{getStatusBadge(r.status)}</td>
+                            <td className="py-4 px-3 text-right whitespace-nowrap">
                               <div className="flex flex-col items-end gap-1.5">
                               {r.status === "waiting_verification" ? (
                                 <button
@@ -1275,6 +1289,60 @@ export default function AdminDashboard() {
                       </tbody>
                     </table>
                   </div>
+                  {filteredReservations.length > 0 && (
+                    <div className="border-t border-[#E8DFD8] bg-[#FAF7F2] px-4 py-3 flex flex-col sm:flex-row items-center justify-between gap-3">
+                      <p className="text-xs text-[#6E5D58] tabular-nums">
+                        Menampilkan {(safeReservationPage - 1) * RESERVATIONS_PER_PAGE + 1}–
+                        {Math.min(safeReservationPage * RESERVATIONS_PER_PAGE, filteredReservations.length)} dari{" "}
+                        <span className="font-semibold text-[#3A2622]">{filteredReservations.length}</span> reservasi
+                      </p>
+                      {totalReservationPages > 1 && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setReservationPage((p) => Math.max(1, p - 1))}
+                            disabled={safeReservationPage === 1}
+                            className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-[#E8DFD8] bg-white text-[#3A2622] hover:bg-[#F4EFE8] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                          >
+                            Sebelumnya
+                          </button>
+                          {Array.from({ length: totalReservationPages }, (_, i) => i + 1)
+                            .filter((pageNum) =>
+                              pageNum === 1 ||
+                              pageNum === totalReservationPages ||
+                              Math.abs(pageNum - safeReservationPage) <= 1
+                            )
+                            .map((pageNum, idx, arr) => (
+                              <span key={pageNum} className="inline-flex items-center gap-1">
+                                {idx > 0 && arr[idx - 1] !== pageNum - 1 && (
+                                  <span className="px-1 text-xs text-[#6E5D58]">...</span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setReservationPage(pageNum)}
+                                  className={`min-w-[30px] h-[30px] px-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer tabular-nums ${
+                                    pageNum === safeReservationPage
+                                      ? "bg-[#BE346E] text-white border-[#BE346E]"
+                                      : "bg-white text-[#3A2622] border-[#E8DFD8] hover:bg-[#F4EFE8]"
+                                  }`}
+                                >
+                                  {pageNum}
+                                </button>
+                              </span>
+                            ))}
+                          <button
+                            type="button"
+                            onClick={() => setReservationPage((p) => Math.min(totalReservationPages, p + 1))}
+                            disabled={safeReservationPage === totalReservationPages}
+                            className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-[#E8DFD8] bg-white text-[#3A2622] hover:bg-[#F4EFE8] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                          >
+                            Berikutnya
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
                 )}
               </div>
             </motion.div>
