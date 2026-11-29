@@ -1128,23 +1128,23 @@ export default function AdminDashboard() {
                     <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="bg-[#F7F3EE] border-b border-[#E8DFD8]">
-                          <th className="py-4 px-6 text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Kode Booking</th>
-                          <th className="py-4 px-6 text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Pelanggan</th>
-                          <th className="py-4 px-6 text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Layanan</th>
-                          <th className="py-4 px-6 text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Terapis</th>
-                          <th className="py-4 px-6 text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Jadwal</th>
-                          <th className="py-4 px-6 text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Total Harga</th>
-                          <th className="py-4 px-6 text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Status</th>
-                          <th className="py-4 px-6 text-xs font-bold text-[#6E5D58] uppercase tracking-wider text-right">Aksi</th>
+                          <th className="py-3.5 px-3.5 xl:px-4 text-xs font-bold text-[#6E5D58] uppercase tracking-wider whitespace-nowrap">Kode Booking</th>
+                          <th className="py-3.5 px-3.5 xl:px-4 text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Pelanggan</th>
+                          <th className="py-3.5 px-3.5 xl:px-4 text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Layanan</th>
+                          <th className="py-3.5 px-3.5 xl:px-4 text-xs font-bold text-[#6E5D58] uppercase tracking-wider whitespace-nowrap">Terapis</th>
+                          <th className="py-3.5 px-3.5 xl:px-4 text-xs font-bold text-[#6E5D58] uppercase tracking-wider whitespace-nowrap">Jadwal</th>
+                          <th className="py-3.5 px-3.5 xl:px-4 text-xs font-bold text-[#6E5D58] uppercase tracking-wider whitespace-nowrap">Total</th>
+                          <th className="py-3.5 px-3.5 xl:px-4 text-xs font-bold text-[#6E5D58] uppercase tracking-wider whitespace-nowrap">Status</th>
+                          <th className="py-3.5 px-3.5 xl:px-4 text-xs font-bold text-[#6E5D58] uppercase tracking-wider text-right whitespace-nowrap">Aksi</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#E8DFD8]">
                         {filteredReservations.map((r) => (
-                          <tr key={r.id} className="hover:bg-[#FAF7F2] transition-colors">
-                            <td className="py-4 px-6 whitespace-nowrap">
-                              <span className="font-mono font-bold text-[#3A2622] text-sm whitespace-nowrap tabular-nums">{r.booking_code}</span>
+                          <tr key={r.id} className="hover:bg-[#FAF7F2] transition-colors align-top">
+                            <td className="py-4 px-3.5 xl:px-4 whitespace-nowrap">
+                              <span className="font-mono font-bold text-[#3A2622] text-xs xl:text-sm whitespace-nowrap tabular-nums">{r.booking_code}</span>
                             </td>
-                            <td className="py-4 px-6">
+                            <td className="py-4 px-3.5 xl:px-4 min-w-[180px]">
                               <p className="font-semibold text-[#3A2622] text-sm flex items-center gap-2">
                                 {r.user?.name}
                               </p>
@@ -1176,7 +1176,7 @@ export default function AdminDashboard() {
                                     <MapPin size={11} className="text-[#BE346E]" /> Home Care
                                   </span>
                                   <p className="text-xs text-[#3A2622] leading-snug mt-0.5 break-words line-clamp-2">
-                                    {r.delivery_address.replace(/\n?ðŸ“ Titik GPS: https:\/\/maps\.google\.com\/\?q=[-0-9.,]+/g, "").trim() || "Titik GPS Terlampir"}
+                                    {r.delivery_address.replace(/\n? Titik GPS: https:\/\/maps\.google\.com\/\?q=[-0-9.,]+/g, "").trim() || "Titik GPS Terlampir"}
                                   </p>
                                   {r.delivery_address.match(/https:\/\/maps\.google\.com\/\?q=[-0-9.,]+/g)?.map((link, idx) => (
                                     <a
@@ -1186,26 +1186,26 @@ export default function AdminDashboard() {
                                       rel="noopener noreferrer"
                                       className="inline-flex items-center gap-1 text-[11px] font-bold text-[#BE346E] hover:text-pink-800 underline mt-1"
                                     >
-                                      ðŸ“ Buka Rute Google Maps →
+                                       Buka Rute Google Maps →
                                     </a>
                                   ))}
                                 </div>
                               ) : (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#6E5D58] mt-1">
-                                  ðŸ  Studio Mayesha
+                                <span className="flex items-center gap-1 text-[10px] font-semibold text-[#6E5D58] mt-1.5">
+                                  Studio Mayesha
                                 </span>
                               )}
                             </td>
-                            <td className="py-4 px-6">
-                              <p className="font-medium text-[#3A2622] text-sm">{r.service?.name}</p>
+                            <td className="py-4 px-3.5 xl:px-4 min-w-[140px] max-w-[200px]">
+                              <p className="font-medium text-[#3A2622] text-sm leading-snug">{r.service?.name}</p>
                               <p className="text-xs text-[#6E5D58]">{r.service?.duration_minutes} Menit</p>
                             </td>
-                            <td className="py-4 px-6">
+                            <td className="py-4 px-3.5 xl:px-4 whitespace-nowrap">
                               <p className="font-semibold text-[#3A2622] text-sm">{r.therapist?.name ?? 'Otomatis'}</p>
                               <p className="text-[10px] text-[#6E5D58] font-bold uppercase tracking-wider mt-0.5">Staff Mayesha</p>
                             </td>
-                            <td className="py-4 px-6">
-                              <p className="font-medium text-[#3A2622] text-sm flex items-center gap-1.5">
+                            <td className="py-4 px-3.5 xl:px-4 whitespace-nowrap">
+                              <p className="font-medium text-[#3A2622] text-sm flex items-center gap-1.5 whitespace-nowrap">
                                 {new Date(r.reservation_date).toLocaleDateString("id-ID", {
                                   weekday: "short",
                                   day: "numeric",
@@ -1222,13 +1222,14 @@ export default function AdminDashboard() {
                                 <Clock size={12} /> {r.start_time.substring(0, 5)} - {r.end_time.substring(0, 5)}
                               </p>
                             </td>
-                            <td className="py-4 px-6">
-                              <span className="font-bold text-[#3A2622] text-sm">
+                            <td className="py-4 px-3.5 xl:px-4 whitespace-nowrap">
+                              <span className="font-bold text-[#3A2622] text-sm whitespace-nowrap tabular-nums">
                                 Rp {r.total_price.toLocaleString("id-ID")}
                               </span>
                             </td>
-                            <td className="py-4 px-6">{getStatusBadge(r.status)}</td>
-                            <td className="py-4 px-6 text-right flex items-center justify-end gap-1.5">
+                            <td className="py-4 px-3.5 xl:px-4 whitespace-nowrap">{getStatusBadge(r.status)}</td>
+                            <td className="py-4 px-3.5 xl:px-4 text-right whitespace-nowrap">
+                              <div className="flex flex-col items-end gap-1.5">
                               {r.status === "waiting_verification" ? (
                                 <button
                                   onClick={() => {
@@ -1242,7 +1243,7 @@ export default function AdminDashboard() {
                               ) : r.status === "confirmed" ? (
                                 <button
                                   onClick={() => handleVerify(r.id, "completed")}
-                                  className="px-3 py-1.5 text-xs font-bold bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg shadow-sm hover:shadow transition-all inline-flex items-center gap-1 cursor-pointer"
+                                  className="px-3 py-1.5 text-xs font-semibold bg-[#2F6B45] hover:bg-[#255737] text-white rounded-lg transition-colors inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                                 >
                                   <Check size={12} /> Selesaikan Sesi
                                 </button>
@@ -1267,6 +1268,7 @@ export default function AdminDashboard() {
                               {r.status === "completed" || r.status === "cancelled" ? (
                                 <span className="text-xs text-[#6E5D58] font-medium">-</span>
                               ) : null}
+                              </div>
                             </td>
                           </tr>
                         ))}
@@ -2234,7 +2236,7 @@ export default function AdminDashboard() {
                     <div className="col-span-2">
                       <p className="text-xs text-[#6E5D58] uppercase font-bold tracking-wider">Alamat Kunjungan (Home Care)</p>
                       <div className="text-xs text-[#3A2622] bg-white p-2.5 rounded-lg border border-[#E8DFD8] mt-1 space-y-1.5">
-                        <p>{selectedProof.delivery_address.replace(/\n?ðŸ“ Titik GPS: https:\/\/maps\.google\.com\/\?q=[-0-9.,]+/g, "").trim() || "Titik GPS telah disematkan."}</p>
+                        <p>{selectedProof.delivery_address.replace(/\n? Titik GPS: https:\/\/maps\.google\.com\/\?q=[-0-9.,]+/g, "").trim() || "Titik GPS telah disematkan."}</p>
                         {selectedProof.delivery_address.match(/https:\/\/maps\.google\.com\/\?q=[-0-9.,]+/g)?.map((link, idx) => (
                           <a
                             key={idx}
@@ -2243,7 +2245,7 @@ export default function AdminDashboard() {
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-[#BE346E] hover:text-[#BE346E] font-bold underline text-[11px]"
                           >
-                            ðŸ“ Buka Rute Google Maps →
+                             Buka Rute Google Maps →
                           </a>
                         ))}
                       </div>
