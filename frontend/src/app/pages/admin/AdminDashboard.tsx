@@ -763,6 +763,14 @@ export default function AdminDashboard() {
       toast.error("Usia maksimal harus lebih besar atau sama dengan usia minimal.");
       return;
     }
+    if (
+      form.category !== "mom_treatment" &&
+      form.is_active &&
+      (ageMinMonths > 60 || (ageMaxMonths !== null && ageMaxMonths > 60))
+    ) {
+      toast.error("Layanan bayi/anak aktif dibatasi maksimal 60 bulan (5 tahun).");
+      return;
+    }
 
     const payload = {
       name,
@@ -2711,7 +2719,7 @@ export default function AdminDashboard() {
                           <input
                             type="text"
                             inputMode="numeric"
-                            placeholder={form.category === "mom_treatment" ? "Kosong = Dewasa" : "Contoh: 12"}
+                            placeholder={form.category === "mom_treatment" ? "Kosong = Dewasa" : "Maks. 60"}
                             className="input-glass w-full"
                             value={form.age_max_months}
                             onChange={(e) =>
@@ -2720,6 +2728,19 @@ export default function AdminDashboard() {
                           />
                         </div>
                       </div>
+                      {form.category !== "mom_treatment" && (
+                        <p
+                          className={`text-[11px] font-medium ${
+                            form.is_active &&
+                            (Number(form.age_min_months || "0") > 60 ||
+                              (form.age_max_months.trim() !== "" && Number(form.age_max_months) > 60))
+                              ? "text-rose-600 font-semibold"
+                              : "text-[#6E5D58]"
+                          }`}
+                        >
+                          Maksimal 60 bulan (5 tahun) untuk layanan bayi &amp; anak agar sinkron dengan rekomendasi.
+                        </p>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-2 gap-4">

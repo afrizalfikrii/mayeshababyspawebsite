@@ -30,16 +30,31 @@ class UpdateServiceRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator) {
-            $service = $this->route('service');
-            $ageMin  = $this->has('age_min_months')
+            $service  = $this->route('service');
+            $category = $this->has('category')
+                ? $this->input('category')
+                : ($service?->category ?? 'baby_and_kids');
+            $isActive = $this->has('is_active')
+                ? filter_var($this->input('is_active'), FILTER_VALIDATE_BOOLEAN)
+                : (bool) ($service?->is_active ?? true);
+            $ageMin   = $this->has('age_min_months')
                 ? $this->input('age_min_months')
                 : ($service?->age_min_months ?? 0);
-            $ageMax  = $this->has('age_max_months')
+            $ageMax   = $this->has('age_max_months')
                 ? $this->input('age_max_months')
                 : $service?->age_max_months;
 
             if ($ageMin !== null && $ageMax !== null && (int) $ageMax < (int) $ageMin) {
                 $validator->errors()->add('age_max_months', 'Usia maksimal harus lebih besar atau sama dengan usia minimal.');
+            }
+
+            if ($category !== 'mom_treatment' && $isActive) {
+                if ($ageMin !== null && (int) $ageMin > 60) {
+                    $validator->errors()->add('age_min_months', 'Usia minimal layanan bayi/anak maksimal 60 bulan (5 tahun).');
+                }
+                if ($ageMax !== null && (int) $ageMax > 60) {
+                    $validator->errors()->add('age_max_months', 'Usia maksimal layanan bayi/anak maksimal 60 bulan (5 tahun).');
+                }
             }
         });
     }

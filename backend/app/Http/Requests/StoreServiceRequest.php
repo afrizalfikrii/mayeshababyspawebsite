@@ -30,11 +30,22 @@ class StoreServiceRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator) {
-            $ageMin = $this->input('age_min_months');
-            $ageMax = $this->input('age_max_months');
+            $category = $this->input('category', 'baby_and_kids');
+            $isActive = filter_var($this->input('is_active', true), FILTER_VALIDATE_BOOLEAN);
+            $ageMin   = $this->input('age_min_months');
+            $ageMax   = $this->input('age_max_months');
 
             if ($ageMin !== null && $ageMax !== null && (int) $ageMax < (int) $ageMin) {
                 $validator->errors()->add('age_max_months', 'Usia maksimal harus lebih besar atau sama dengan usia minimal.');
+            }
+
+            if ($category !== 'mom_treatment' && $isActive) {
+                if ($ageMin !== null && (int) $ageMin > 60) {
+                    $validator->errors()->add('age_min_months', 'Usia minimal layanan bayi/anak maksimal 60 bulan (5 tahun).');
+                }
+                if ($ageMax !== null && (int) $ageMax > 60) {
+                    $validator->errors()->add('age_max_months', 'Usia maksimal layanan bayi/anak maksimal 60 bulan (5 tahun).');
+                }
             }
         });
     }
