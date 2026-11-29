@@ -209,6 +209,37 @@ class RecommendationService
         // Kandidat: layanan aktif yang BELUM pernah dipesan oleh pelanggan ini
         $candidates = $allServices->whereNotIn('id', $bookedServiceIds)->values();
 
+        // Filter kelayakan usia kandidat berdasarkan profil anak (jika tersedia)
+        // agar layanan bayi/anak yang tidak lagi sesuai usia anak (mis. 0–1 bln untuk bayi 6 bln)
+        // tidak ikut direkomendasikan; layanan Mom Treatment tetap dipertahankan.
+        $babyAges = $this->getUserBabyAges($user);
+        if ($babyAges->isNotEmpty()) {
+            $eligibleCandidates = $candidates->filter(function (Service $service) use ($babyAges) {
+                if ($service->category === 'mom_treatment' || ($service->age_min_months !== null && $service->age_min_months >= 216)) {
+                    return true;
+                }
+
+                foreach ($babyAges as $age) {
+                    $minOk = $service->age_min_months === null || $service->age_min_months <= $age;
+                    $maxOk = $service->age_max_months === null || $service->age_max_months >= $age;
+                    if ($minOk && $maxOk) {
+                        return true;
+                    }
+                }
+
+                return false;
+            })->values();
+
+            $hasEligibleChildService = $eligibleCandidates->contains(
+                fn(Service $service) => $service->category !== 'mom_treatment'
+                    && ($service->age_min_months === null || $service->age_min_months < 216)
+            );
+
+            if ($hasEligibleChildService && $eligibleCandidates->count() >= $topN) {
+                $candidates = $eligibleCandidates;
+            }
+        }
+
         // ── Profil pelanggan ──────────────────────────────────────────────────
         $customerProfile = $this->buildCustomerProfile($history, $maxPrice, $minPrice);
 
@@ -241,12 +272,7 @@ class RecommendationService
     private function fallbackPopularServices(User $user, int $topN): Collection
     {
         // Usia bayi dalam bulan, dihitung dari tanggal lahir
-        $babyAges = $user->babies()
-            ->whereNotNull('birth_date')
-            ->get()
-            ->map(fn($baby) => (int) $baby->birth_date->diffInMonths(now()))
-            ->unique()
-            ->values();
+        $babyAges = $this->getUserBabyAges($user);
 
         $results = collect();
 
@@ -281,6 +307,21 @@ class RecommendationService
             $service->similarity_score = null;
             return $service;
         });
+    }
+
+    /**
+     * Ambil daftar usia anak (dalam bulan) milik pengguna berdasarkan tanggal lahir.
+     *
+     * @return Collection<int, int>
+     */
+    private function getUserBabyAges(User $user): Collection
+    {
+        return $user->babies()
+            ->whereNotNull('birth_date')
+            ->get()
+            ->map(fn($baby) => (int) $baby->birth_date->diffInMonths(now()))
+            ->unique()
+            ->values();
     }
 
     /**
