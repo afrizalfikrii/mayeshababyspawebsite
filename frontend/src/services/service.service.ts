@@ -39,7 +39,9 @@ export const adminGetService = async (id: number): Promise<Service> => {
 };
 
 export const adminCreateService = async (
-  payload: Omit<Service, "id" | "created_at" | "updated_at">
+  payload: Omit<Service, "id" | "similarity_score" | "created_at" | "updated_at"> & {
+    similarity_score?: number | null;
+  }
 ): Promise<Service> => {
   const res = await apiClient.post<ApiResponse<Service>>("/admin/services", payload);
   return res.data.data;

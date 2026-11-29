@@ -17,6 +17,7 @@ import { motion } from "motion/react";
 import { getServices } from "@/services/service.service";
 import { getPublicReviews } from "@/services/reservation.service";
 import type { Service, Review } from "@/types/api.types";
+import { formatServiceAge, getServiceClassification } from "@/lib/serviceFormat";
 
 export default function Home() {
   const [services, setServices] = useState<Service[]>([]);
@@ -26,19 +27,6 @@ export default function Home() {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedImage, setSelectedImage] = useState<{ src: string; title: string; desc: string } | null>(null);
-
-  const getServiceClassification = (s: Service): "Bayi" | "Anak" | "Ibu" => {
-    if (s.category === "mom_treatment" || (s.age_min_months !== null && s.age_min_months >= 216)) {
-      return "Ibu";
-    }
-    if (
-      (s.age_min_months !== null && s.age_min_months >= 13) ||
-      /kids|anak|1[-–]3\s*(th|tahun)|3[-–]4\s*(th|tahun)/i.test(s.name)
-    ) {
-      return "Anak";
-    }
-    return "Bayi";
-  };
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredServices = services.filter((s) => {
@@ -69,28 +57,6 @@ export default function Home() {
     };
     fetchData();
   }, []);
-
-  const formatServiceAge = (service: Service): string => {
-    const min = service.age_min_months;
-    const max = service.age_max_months;
-
-    if (service.category === "mom_treatment" || (min !== null && min >= 216)) {
-      return "Bunda";
-    }
-    if (min === null) return "Semua Usia";
-    if (max === null) return "Dewasa";
-    if (max <= 12) return `${min}–${max} Bulan`;
-
-    const isCleanYearMin = min === 0 || min % 12 === 0 || min % 12 === 1;
-    const isCleanYearMax = max % 12 === 0;
-    if (isCleanYearMin && isCleanYearMax) {
-      const minYears = min === 0 ? 0 : Math.floor(min / 12);
-      const maxYears = max / 12;
-      return `${minYears}–${maxYears} Tahun`;
-    }
-
-    return `${min}–${max} Bulan`;
-  };
 
   const activities = [
     {

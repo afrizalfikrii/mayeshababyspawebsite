@@ -3,6 +3,8 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class StoreServiceRequest extends FormRequest
 {
@@ -19,7 +21,22 @@ class StoreServiceRequest extends FormRequest
             'duration_minutes' => ['required', 'integer', 'min:1'],
             'price'            => ['required', 'numeric', 'min:0'],
             'is_active'        => ['sometimes', 'boolean'],
+            'category'         => ['sometimes', 'string', Rule::in(['baby_and_kids', 'baby_kids_treatment', 'mom_treatment'])],
+            'age_min_months'   => ['sometimes', 'integer', 'min:0', 'max:1200'],
+            'age_max_months'   => ['sometimes', 'nullable', 'integer', 'min:0', 'max:1200'],
         ];
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator) {
+            $ageMin = $this->input('age_min_months');
+            $ageMax = $this->input('age_max_months');
+
+            if ($ageMin !== null && $ageMax !== null && (int) $ageMax < (int) $ageMin) {
+                $validator->errors()->add('age_max_months', 'Usia maksimal harus lebih besar atau sama dengan usia minimal.');
+            }
+        });
     }
 
     public function messages(): array
@@ -34,6 +51,11 @@ class StoreServiceRequest extends FormRequest
             'price.required'            => 'Harga layanan wajib diisi.',
             'price.numeric'             => 'Harga layanan harus berupa angka.',
             'price.min'                 => 'Harga layanan tidak boleh bernilai negatif.',
+            'category.in'               => 'Kategori layanan tidak valid.',
+            'age_min_months.integer'    => 'Usia minimal harus berupa angka bulan.',
+            'age_min_months.min'        => 'Usia minimal tidak boleh negatif.',
+            'age_max_months.integer'    => 'Usia maksimal harus berupa angka bulan.',
+            'age_max_months.min'        => 'Usia maksimal tidak boleh negatif.',
         ];
     }
 }

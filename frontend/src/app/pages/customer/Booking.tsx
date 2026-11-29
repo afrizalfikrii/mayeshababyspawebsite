@@ -24,6 +24,7 @@ import { createReservation, getSlotAvailability } from "@/services/reservation.s
 import { getBabies, createBaby } from "@/services/baby.service";
 import { useAuth } from "@/context/AuthContext";
 import type { Service, Therapist, Baby, SlotAvailability } from "@/types/api.types";
+import { formatServiceAge, getServiceClassification } from "@/lib/serviceFormat";
 
 const TIME_SLOTS = ["08:30", "09:30", "10:30", "11:30", "13:00", "14:00", "15:00", "16:00"];
 
@@ -39,34 +40,6 @@ export default function Booking() {
   const [isLoadingServices, setIsLoadingServices] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
-
-  const getServiceClassification = (s: Service): "Bayi" | "Anak" | "Ibu" => {
-    if (s.category === "mom_treatment" || (s.age_min_months !== null && s.age_min_months >= 216)) {
-      return "Ibu";
-    }
-    if (
-      (s.age_min_months !== null && s.age_min_months >= 13) ||
-      /kids|anak|1[-–]3\s*(th|tahun)|3[-–]4\s*(th|tahun)/i.test(s.name)
-    ) {
-      return "Anak";
-    }
-    return "Bayi";
-  };
-
-  const formatServiceAge = (service: Service): string => {
-    const min = service.age_min_months;
-    const max = service.age_max_months;
-    if (service.category === "mom_treatment" || (min !== null && min >= 216)) return "Bunda";
-    if (min === null) return "Semua Usia";
-    if (max === null) return "Dewasa";
-    if (max <= 12) return `${min}–${max} Bulan`;
-    const isCleanYearMin = min === 0 || min % 12 === 0 || min % 12 === 1;
-    const isCleanYearMax = max % 12 === 0;
-    if (isCleanYearMin && isCleanYearMax) {
-      return `${min === 0 ? 0 : Math.floor(min / 12)}–${max / 12} Tahun`;
-    }
-    return `${min}–${max} Bulan`;
-  };
 
   const normalizedServiceSearch = serviceSearch.trim().toLowerCase();
   const filteredBookingServices = services.filter((s) => {

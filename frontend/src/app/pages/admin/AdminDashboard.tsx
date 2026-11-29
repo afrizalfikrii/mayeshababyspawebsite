@@ -57,8 +57,40 @@ import {
   adminGetStats,
   adminRescheduleReservation,
 } from "@/services/reservation.service";
-import type { Reservation, Service, Therapist } from "@/types/api.types";
+import type { Reservation, Service, ServiceCategory, Therapist } from "@/types/api.types";
 import { getStorageUrl } from "@/lib/axios";
+import { formatServiceAge, getServiceClassification } from "@/lib/serviceFormat";
+
+type ServiceFormState = {
+  id?: number;
+  name: string;
+  description: string;
+  duration_minutes: string;
+  price: string;
+  category: ServiceCategory;
+  age_min_months: string;
+  age_max_months: string;
+  is_active: boolean;
+};
+
+const DEFAULT_SERVICE_FORM: ServiceFormState = {
+  name: "",
+  description: "",
+  duration_minutes: "",
+  price: "",
+  category: "baby_and_kids",
+  age_min_months: "0",
+  age_max_months: "12",
+  is_active: true,
+};
+
+const SERVICE_AGE_PRESETS = [
+  { id: "baby_0_12", label: "Bayi (0–12 Bulan)", min: "0", max: "12", isMom: false },
+  { id: "kids_1_3", label: "Anak (1–3 Tahun / 13–36 Bln)", min: "13", max: "36", isMom: false },
+  { id: "kids_3_5", label: "Anak (3–5 Tahun / 37–60 Bln)", min: "37", max: "60", isMom: false },
+  { id: "all_0_5", label: "Bayi & Anak (0–5 Tahun / 0–60 Bln)", min: "0", max: "60", isMom: false },
+  { id: "mom", label: "Ibu / Dewasa (≥ 18 Tahun)", min: "216", max: "", isMom: true },
+] as const;
 
 export default function AdminDashboard() {
   const [activeMenu, setActiveMenu] = useState<"reservations" | "services" | "reports" | "therapists">("reservations");
@@ -80,7 +112,7 @@ export default function AdminDashboard() {
   const [serviceModal, setServiceModal] = useState<{
     isOpen: boolean;
     mode: "create" | "edit";
-    data: Partial<Service> | null;
+    data: ServiceFormState | null;
   }>({ isOpen: false, mode: "create", data: null });
 
   // ── Reports & Analytics Filter State ────────────────────────────────────────
@@ -170,21 +202,6 @@ export default function AdminDashboard() {
     } finally {
       setIsTherapistsLoading(false);
     }
-  };
-
-  // ── Klasifikasi Segmen (Bayi / Anak / Ibu) ──────────────────────────────────
-  const getServiceClassification = (s?: Service | null): "Bayi" | "Anak" | "Ibu" => {
-    if (!s) return "Bayi";
-    if (s.category === "mom_treatment" || (s.age_min_months !== null && s.age_min_months >= 216)) {
-      return "Ibu";
-    }
-    if (
-      (s.age_min_months !== null && s.age_min_months >= 13) ||
-      /kids|anak|1[-–]3\s*(th|tahun)|3[-–]4\s*(th|tahun)/i.test(s.name)
-    ) {
-      return "Anak";
-    }
-    return "Bayi";
   };
 
   const getReservationClassification = (r: Reservation): "Bayi" | "Anak" | "Ibu" => {
@@ -671,31 +688,99 @@ export default function AdminDashboard() {
   };
 
   // ── Service Actions ─────────────────────────────────────────────────────────
+  const openCreateServiceModal = () => {
+    setServiceModal({
+      isOpen: true,
+      mode: "create",
+      data: { ...DEFAULT_SERVICE_FORM },
+    });
+  };
+
+  const openEditServiceModal = (s: Service) => {
+    const rawPrice = Number(s.price);
+    const formattedPrice = Number.isNaN(rawPrice)
+      ? ""
+      : Number.isInteger(rawPrice)
+        ? String(rawPrice)
+        : String(Math.round(rawPrice));
+
+    setServiceModal({
+      isOpen: true,
+      mode: "edit",
+      data: {
+        id: s.id,
+        name: s.name ?? "",
+        description: s.description ?? "",
+        duration_minutes: s.duration_minutes ? String(s.duration_minutes) : "",
+        price: formattedPrice,
+        category: (s.category ?? "baby_and_kids") as ServiceCategory,
+        age_min_months: s.age_min_months !== null && s.age_min_months !== undefined ? String(s.age_min_months) : "0",
+        age_max_months: s.age_max_months !== null && s.age_max_months !== undefined ? String(s.age_max_months) : "",
+        is_active: s.is_active ?? true,
+      },
+    });
+  };
+
+  const updateServiceForm = (patch: Partial<ServiceFormState>) => {
+    setServiceModal((prev) =>
+      prev.data ? { ...prev, data: { ...prev.data, ...patch } } : prev
+    );
+  };
+
   const handleSaveService = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!serviceModal.data?.name || !serviceModal.data?.duration_minutes || !serviceModal.data?.price) {
-      toast.error("Semua input wajib diisi.");
+    const form = serviceModal.data;
+    if (!form) return;
+
+    const name = form.name.trim();
+    const description = form.description.trim();
+    const durationMinutes = Number(form.duration_minutes);
+    const price = Number(form.price);
+    const ageMinMonths = form.age_min_months.trim() === "" ? NaN : Number(form.age_min_months);
+    const ageMaxMonths = form.age_max_months.trim() === "" ? null : Number(form.age_max_months);
+
+    if (!name || !description || !form.duration_minutes.trim() || !form.price.trim()) {
+      toast.error("Nama, deskripsi, durasi, dan harga layanan wajib diisi.");
+      return;
+    }
+    if (!Number.isInteger(durationMinutes) || durationMinutes < 1) {
+      toast.error("Durasi layanan minimal 1 menit.");
+      return;
+    }
+    if (Number.isNaN(price) || price < 0) {
+      toast.error("Harga layanan tidak valid.");
+      return;
+    }
+    if (Number.isNaN(ageMinMonths) || !Number.isInteger(ageMinMonths) || ageMinMonths < 0) {
+      toast.error("Usia minimal (bulan) wajib diisi minimal 0.");
+      return;
+    }
+    if (form.category !== "mom_treatment" && ageMaxMonths === null) {
+      toast.error("Layanan bayi/anak wajib memiliki batas usia maksimal (bulan).");
+      return;
+    }
+    if (ageMaxMonths !== null && (!Number.isInteger(ageMaxMonths) || ageMaxMonths < ageMinMonths)) {
+      toast.error("Usia maksimal harus lebih besar atau sama dengan usia minimal.");
       return;
     }
 
+    const payload = {
+      name,
+      description,
+      duration_minutes: durationMinutes,
+      price,
+      is_active: form.is_active,
+      category: form.category,
+      age_min_months: ageMinMonths,
+      age_max_months: ageMaxMonths,
+    };
+
     try {
       if (serviceModal.mode === "create") {
-        await adminCreateService({
-          name: serviceModal.data.name,
-          description: serviceModal.data.description ?? "",
-          duration_minutes: Number(serviceModal.data.duration_minutes),
-          price: Number(serviceModal.data.price),
-          is_active: serviceModal.data.is_active ?? true,
-        });
+        await adminCreateService(payload);
         toast.success("Layanan baru berhasil ditambahkan.");
       } else {
-        await adminUpdateService(serviceModal.data.id!, {
-          name: serviceModal.data.name,
-          description: serviceModal.data.description,
-          duration_minutes: Number(serviceModal.data.duration_minutes),
-          price: Number(serviceModal.data.price),
-          is_active: serviceModal.data.is_active,
-        });
+        await adminUpdateService(form.id!, payload);
         toast.success("Layanan berhasil diperbarui.");
       }
       setServiceModal({ isOpen: false, mode: "create", data: null });
@@ -1400,7 +1485,7 @@ export default function AdminDashboard() {
                   })}
                 </div>
                 <button
-                  onClick={() => setServiceModal({ isOpen: true, mode: "create", data: {} })}
+                  onClick={openCreateServiceModal}
                   className="btn-primary py-2.5 px-5 text-sm flex items-center justify-center gap-2 w-full sm:w-auto"
                 >
                   <Plus size={16} /> Tambah Layanan Baru
@@ -1440,7 +1525,14 @@ export default function AdminDashboard() {
                         {filteredServices.map((s) => (
                           <tr key={s.id} className="hover:bg-[#FAF7F2] transition-colors">
                             <td className="py-4 px-6 font-semibold text-[#3A2622] text-sm">{s.name}</td>
-                            <td className="py-4 px-6">{getClassificationBadge(getServiceClassification(s))}</td>
+                            <td className="py-4 px-6">
+                              <div className="flex flex-col items-start gap-1">
+                                {getClassificationBadge(getServiceClassification(s))}
+                                <span className="text-[11px] font-medium text-[#6E5D58] whitespace-nowrap">
+                                  {formatServiceAge(s)}
+                                </span>
+                              </div>
+                            </td>
                             <td className="py-4 px-6 text-[#6E5D58] text-xs max-w-xs truncate">{s.description}</td>
                             <td className="py-4 px-6 text-[#3A2622] text-sm font-medium">{s.duration_minutes} Menit</td>
                             <td className="py-4 px-6 font-bold text-[#3A2622] text-sm">
@@ -1458,7 +1550,7 @@ export default function AdminDashboard() {
                             </td>
                             <td className="py-4 px-6 text-right flex justify-end gap-2.5">
                               <button
-                                onClick={() => setServiceModal({ isOpen: true, mode: "edit", data: s })}
+                                onClick={() => openEditServiceModal(s)}
                                 className="p-1.5 text-[#6E5D58] hover:text-[#BE346E] transition-colors hover:bg-[#F4EFE8] rounded-lg cursor-pointer"
                                 title="Edit"
                               >
@@ -2456,143 +2548,251 @@ export default function AdminDashboard() {
 
         {/* ── Create / Edit Service Modal ───────────────────────────────────── */}
         <AnimatePresence>
-          {serviceModal.isOpen && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                onClick={() => setServiceModal({ isOpen: false, mode: "create", data: null })}
-                className="absolute inset-0 bg-[#3A2622]/55 backdrop-blur-sm"
-              />
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95, y: 15 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.95, y: 15 }}
-                className="glass-panel w-full max-w-md p-6 relative z-10 border border-[#E8DFD8] shadow-xl flex flex-col gap-6"
-              >
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xl font-bold text-[#3A2622]">
-                    {serviceModal.mode === "create" ? "Tambah Layanan Baru" : "Edit Layanan"}
-                  </h3>
-                  <button
-                    onClick={() => setServiceModal({ isOpen: false, mode: "create", data: null })}
-                    className="p-1 text-[#6E5D58] hover:text-[#6E5D58] rounded-full hover:bg-[#F4EFE8] transition-colors cursor-pointer"
-                  >
-                    <X size={20} />
-                  </button>
-                </div>
+          {serviceModal.isOpen && serviceModal.data && (() => {
+            const form = serviceModal.data;
+            const matchedPreset = SERVICE_AGE_PRESETS.find(
+              (p) =>
+                p.min === form.age_min_months.trim() &&
+                p.max === form.age_max_months.trim() &&
+                (p.isMom ? form.category === "mom_treatment" : form.category !== "mom_treatment")
+            );
+            const selectedAgePreset = matchedPreset ? matchedPreset.id : "custom";
+            const previewService = {
+              name: form.name,
+              category: form.category,
+              age_min_months: form.age_min_months.trim() === "" ? null : Number(form.age_min_months),
+              age_max_months: form.age_max_months.trim() === "" ? null : Number(form.age_max_months),
+            };
 
-                <form onSubmit={handleSaveService} className="flex flex-col gap-4">
-                  <div>
-                    <label className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">Nama Layanan</label>
-                    <input
-                      type="text"
-                      placeholder="Contoh: Baby Massage Classic"
-                      className="input-glass w-full"
-                      value={serviceModal.data?.name ?? ""}
-                      onChange={(e) =>
-                        setServiceModal((prev) => ({
-                          ...prev,
-                          data: { ...prev.data, name: e.target.value },
-                        }))
-                      }
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">Deskripsi Layanan</label>
-                    <textarea
-                      placeholder="Jelaskan detail treatment spa untuk bayi..."
-                      className="input-glass w-full h-24 resize-none py-2.5"
-                      value={serviceModal.data?.description ?? ""}
-                      onChange={(e) =>
-                        setServiceModal((prev) => ({
-                          ...prev,
-                          data: { ...prev.data, description: e.target.value },
-                        }))
-                      }
-                      required
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">Durasi (Menit)</label>
-                      <input
-                        type="number"
-                        placeholder="Contoh: 60"
-                        className="input-glass w-full"
-                        value={serviceModal.data?.duration_minutes ?? ""}
-                        onChange={(e) =>
-                          setServiceModal((prev) => ({
-                            ...prev,
-                            data: { ...prev.data, duration_minutes: Number(e.target.value) },
-                          }))
-                        }
-                        required
-                        min={1}
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">Harga (IDR)</label>
-                      <input
-                        type="number"
-                        placeholder="Contoh: 150000"
-                        className="input-glass w-full"
-                        value={serviceModal.data?.price ?? ""}
-                        onChange={(e) =>
-                          setServiceModal((prev) => ({
-                            ...prev,
-                            data: { ...prev.data, price: Number(e.target.value) },
-                          }))
-                        }
-                        required
-                        min={0}
-                      />
-                    </div>
-                  </div>
-
-                  {serviceModal.mode === "edit" && (
-                    <div className="flex items-center gap-2 mt-1">
-                      <input
-                        type="checkbox"
-                        id="is_active"
-                        className="w-4.5 h-4.5 rounded border-[#D7C9BE] text-[#BE346E] focus:ring-[#BE346E]"
-                        checked={serviceModal.data?.is_active ?? true}
-                        onChange={(e) =>
-                          setServiceModal((prev) => ({
-                            ...prev,
-                            data: { ...prev.data, is_active: e.target.checked },
-                          }))
-                        }
-                      />
-                      <label htmlFor="is_active" className="text-sm font-semibold text-[#3A2622] select-none cursor-pointer">
-                        Layanan ini aktif (Tampilkan di menu booking)
-                      </label>
-                    </div>
-                  )}
-
-                  <div className="flex gap-3 justify-end mt-4">
+            return (
+              <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  onClick={() => setServiceModal({ isOpen: false, mode: "create", data: null })}
+                  className="absolute inset-0 bg-[#3A2622]/55 backdrop-blur-sm"
+                />
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.95, y: 15 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.95, y: 15 }}
+                  className="glass-panel w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 relative z-10 border border-[#E8DFD8] shadow-xl flex flex-col gap-5"
+                >
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xl font-bold text-[#3A2622]">
+                      {serviceModal.mode === "create" ? "Tambah Layanan Baru" : "Edit Layanan"}
+                    </h3>
                     <button
                       type="button"
                       onClick={() => setServiceModal({ isOpen: false, mode: "create", data: null })}
-                      className="px-5 py-2.5 font-semibold text-sm text-[#6E5D58] hover:bg-[#F7F3EE] border border-[#E8DFD8] rounded-xl transition-all cursor-pointer"
+                      className="p-1 text-[#6E5D58] hover:text-[#3A2622] rounded-full hover:bg-[#F4EFE8] transition-colors cursor-pointer"
                     >
-                      Batal
-                    </button>
-                    <button
-                      type="submit"
-                      className="px-5 py-2.5 font-semibold text-sm bg-[#BE346E] hover:bg-[#BE346E] text-white rounded-xl shadow-sm transition-all cursor-pointer"
-                    >
-                      Simpan
+                      <X size={20} />
                     </button>
                   </div>
-                </form>
-              </motion.div>
-            </div>
-          )}
+
+                  <form onSubmit={handleSaveService} className="flex flex-col gap-4">
+                    <div>
+                      <label className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">Nama Layanan</label>
+                      <input
+                        type="text"
+                        placeholder="Contoh: Baby Massage Classic"
+                        className="input-glass w-full"
+                        value={form.name}
+                        onChange={(e) => updateServiceForm({ name: e.target.value })}
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">Deskripsi Layanan</label>
+                      <textarea
+                        placeholder="Jelaskan detail treatment spa..."
+                        className="input-glass w-full h-22 resize-none py-2.5"
+                        value={form.description}
+                        onChange={(e) => updateServiceForm({ description: e.target.value })}
+                        required
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">Kategori Layanan</label>
+                        <select
+                          className="input-glass w-full cursor-pointer"
+                          value={form.category}
+                          onChange={(e) => {
+                            const nextCategory = e.target.value as ServiceCategory;
+                            if (nextCategory === "mom_treatment") {
+                              updateServiceForm({
+                                category: nextCategory,
+                                age_min_months: "216",
+                                age_max_months: "",
+                              });
+                            } else {
+                              const curMin = Number(form.age_min_months || "0");
+                              if (curMin >= 216 || form.age_max_months.trim() === "") {
+                                updateServiceForm({
+                                  category: nextCategory,
+                                  age_min_months: "0",
+                                  age_max_months: "12",
+                                });
+                              } else {
+                                updateServiceForm({ category: nextCategory });
+                              }
+                            }
+                          }}
+                        >
+                          <option value="baby_and_kids">Baby &amp; Kids Spa</option>
+                          <option value="baby_kids_treatment">Baby &amp; Kids Treatment</option>
+                          <option value="mom_treatment">Mom Treatment (Ibu)</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">Target Usia (Preset)</label>
+                        <select
+                          className="input-glass w-full cursor-pointer"
+                          value={selectedAgePreset}
+                          onChange={(e) => {
+                            const preset = SERVICE_AGE_PRESETS.find((p) => p.id === e.target.value);
+                            if (preset) {
+                              updateServiceForm({
+                                age_min_months: preset.min,
+                                age_max_months: preset.max,
+                                category: preset.isMom
+                                  ? "mom_treatment"
+                                  : form.category === "mom_treatment"
+                                    ? "baby_and_kids"
+                                    : form.category,
+                              });
+                            }
+                          }}
+                        >
+                          {SERVICE_AGE_PRESETS.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.label}
+                            </option>
+                          ))}
+                          {selectedAgePreset === "custom" && (
+                            <option value="custom">Kustom (Atur Manual di Bawah)</option>
+                          )}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="bg-[#FAF7F2] border border-[#E8DFD8] rounded-xl p-3 flex flex-col gap-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#6E5D58] uppercase">Rentang Usia (Bulan)</span>
+                        <span className="text-xs font-semibold text-[#9F285B] bg-[#F9EBEF] px-2 py-0.5 rounded-md border border-[#E8DFD8]">
+                          Tampil: {formatServiceAge(previewService)} · {getServiceClassification(previewService)}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="text-[11px] font-semibold text-[#6E5D58] block mb-1">Usia Min (Bulan)</label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            placeholder="0"
+                            className="input-glass w-full"
+                            value={form.age_min_months}
+                            onChange={(e) =>
+                              updateServiceForm({ age_min_months: e.target.value.replace(/\D/g, "") })
+                            }
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-semibold text-[#6E5D58] block mb-1">
+                            Usia Maks (Bulan)
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            placeholder={form.category === "mom_treatment" ? "Kosong = Dewasa" : "Contoh: 12"}
+                            className="input-glass w-full"
+                            value={form.age_max_months}
+                            onChange={(e) =>
+                              updateServiceForm({ age_max_months: e.target.value.replace(/\D/g, "") })
+                            }
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <label className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">Durasi (Menit)</label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          placeholder="Contoh: 45"
+                          className="input-glass w-full"
+                          value={form.duration_minutes}
+                          onChange={(e) =>
+                            updateServiceForm({ duration_minutes: e.target.value.replace(/\D/g, "") })
+                          }
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">Harga (IDR)</label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          placeholder="Contoh: 50000"
+                          className="input-glass w-full"
+                          value={form.price}
+                          onChange={(e) =>
+                            updateServiceForm({ price: e.target.value.replace(/\D/g, "") })
+                          }
+                          required
+                        />
+                        {form.price !== "" && (
+                          <p className="text-[11px] font-semibold text-[#6E5D58] mt-1">
+                            Rp {Number(form.price).toLocaleString("id-ID")}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {serviceModal.mode === "edit" && (
+                      <div className="flex items-center gap-2 mt-1">
+                        <input
+                          type="checkbox"
+                          id="is_active"
+                          className="w-4.5 h-4.5 rounded border-[#D7C9BE] text-[#BE346E] focus:ring-[#BE346E]"
+                          checked={form.is_active}
+                          onChange={(e) => updateServiceForm({ is_active: e.target.checked })}
+                        />
+                        <label htmlFor="is_active" className="text-sm font-semibold text-[#3A2622] select-none cursor-pointer">
+                          Layanan ini aktif (Tampilkan di menu booking)
+                        </label>
+                      </div>
+                    )}
+
+                    <div className="flex gap-3 justify-end mt-2">
+                      <button
+                        type="button"
+                        onClick={() => setServiceModal({ isOpen: false, mode: "create", data: null })}
+                        className="px-5 py-2.5 font-semibold text-sm text-[#6E5D58] hover:bg-[#F7F3EE] border border-[#E8DFD8] rounded-xl transition-all cursor-pointer"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-5 py-2.5 font-semibold text-sm bg-[#BE346E] hover:bg-[#9F285B] text-white rounded-xl shadow-sm transition-all cursor-pointer"
+                      >
+                        Simpan
+                      </button>
+                    </div>
+                  </form>
+                </motion.div>
+              </div>
+            );
+          })()}
         </AnimatePresence>
 
         {/* ── Create / Edit Therapist Modal ────────────────────────────────── */}
