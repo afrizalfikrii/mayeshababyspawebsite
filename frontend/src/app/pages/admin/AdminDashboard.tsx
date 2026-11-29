@@ -1608,7 +1608,7 @@ export default function AdminDashboard() {
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-[#6E5D58] mb-1">
-                        2. Jenis Layanan (36 Layanan)
+                        2. Jenis Layanan ({services.length} Layanan)
                       </label>
                       <select
                         value={reportServiceId}
