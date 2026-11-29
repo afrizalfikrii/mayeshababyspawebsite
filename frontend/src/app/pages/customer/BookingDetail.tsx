@@ -225,7 +225,7 @@ export default function BookingDetail() {
         bg: "bg-[#F7F3EE] text-[#6E5D58] border-[#E8DFD8]",
         text: "text-[#6E5D58]",
         label: "Selesai Sesi",
-        desc: "Sesi spa si Kecil telah selesai dilakukan. Terima kasih atas kunjungan Anda!",
+        desc: "Sesi spa telah selesai dilakukan. Terima kasih atas kunjungan Anda!",
       },
     };
     return config[status] || { bg: "bg-[#F4EFE8] text-[#6E5D58] border-[#E8DFD8]", text: "text-[#6E5D58]", label: status, desc: "" };
@@ -284,10 +284,10 @@ export default function BookingDetail() {
                     <span className="font-bold text-[#3A2622] text-xs sm:text-sm text-right whitespace-nowrap tabular-nums">
                       {booking.reservation_date
                         ? new Date(booking.reservation_date).toLocaleDateString("id-ID", {
-                            day: "numeric",
-                            month: "short",
-                            year: "numeric",
-                          })
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                        })
                         : "-"}
                     </span>
                   </div>
@@ -730,12 +730,12 @@ export default function BookingDetail() {
                           disabled={isFull}
                           onClick={() => !isFull && setRescheduleTime(t)}
                           className={`py-2 px-3 border rounded-xl text-xs font-bold transition-all flex flex-col items-center justify-center ${isFull
-                              ? "bg-[#F4EFE8] border-[#E8DFD8] text-[#D7C9BE] cursor-not-allowed opacity-60"
-                              : isSelected
-                                ? "bg-[#BE346E] text-white border-[#BE346E] shadow-sm"
-                                : isLimited
-                                  ? "bg-amber-50 border-amber-300 text-amber-700 hover:border-amber-400 cursor-pointer"
-                                  : "bg-white border-[#E8DFD8] text-[#3A2622] hover:border-[#D7C9BE] cursor-pointer"
+                            ? "bg-[#F4EFE8] border-[#E8DFD8] text-[#D7C9BE] cursor-not-allowed opacity-60"
+                            : isSelected
+                              ? "bg-[#BE346E] text-white border-[#BE346E] shadow-sm"
+                              : isLimited
+                                ? "bg-amber-50 border-amber-300 text-amber-700 hover:border-amber-400 cursor-pointer"
+                                : "bg-white border-[#E8DFD8] text-[#3A2622] hover:border-[#D7C9BE] cursor-pointer"
                             }`}
                         >
                           <span>{t} WIB</span>
