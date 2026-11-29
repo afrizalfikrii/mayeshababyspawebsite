@@ -146,29 +146,29 @@ export default function CustomerDashboard() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-6 py-10">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10 overflow-x-hidden">
       <div className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
         <div>
           <h1 className="text-3xl font-extrabold text-[#3A2622] tracking-tight">Ruang Bunda</h1>
-          <p className="text-[#6E5D58] mt-1">
+          <p className="text-[#6E5D58] mt-1 break-words">
             Halo {user?.name ?? "Bunda"}, pantau jadwal sesi perawatan dan profil Si Kecil di sini.
           </p>
         </div>
-        <Link to="/reservasi" className="btn-primary w-max">
+        <Link to="/reservasi" className="btn-primary w-max shrink-0">
           <Plus size={18} /> Booking Sesi Baru
         </Link>
       </div>
 
-      <div className="grid md:grid-cols-3 gap-8">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">
         {/* Profile Card Sidebar */}
-        <div className="md:col-span-1 flex flex-col gap-6">
-          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="glass-panel p-6">
-            <div className="flex items-center gap-4 border-b border-[#E8DFD8] pb-4 mb-4">
+        <div className="md:col-span-1 min-w-0 flex flex-col gap-6">
+          <div className="glass-panel p-5 sm:p-6 min-w-0 w-full">
+            <div className="flex items-center gap-3.5 border-b border-[#E8DFD8] pb-4 mb-4 min-w-0">
               <div className="w-12 h-12 bg-[#F9EBEF] rounded-full flex items-center justify-center text-[#BE346E] shrink-0">
                 <User size={22} />
               </div>
-              <div className="min-w-0">
-                <h3 className="font-bold text-[#3A2622] truncate">{user?.name}</h3>
+              <div className="min-w-0 flex-1">
+                <h3 className="font-bold text-[#3A2622] break-words leading-snug">{user?.name}</h3>
                 <p className="text-sm text-[#6E5D58] tabular-nums">{user?.phone_number ?? "-"}</p>
               </div>
             </div>
@@ -242,9 +242,9 @@ export default function CustomerDashboard() {
                   {babies.map((b) => (
                     <div
                       key={b.id}
-                      className="bg-[#F7F3EE] p-3 rounded-xl border border-[#E8DFD8] flex items-center justify-between group hover:border-[#E8DFD8] transition-colors"
+                      className="bg-[#F7F3EE] p-3 rounded-xl border border-[#E8DFD8] flex items-center justify-between gap-2 group hover:border-[#E8DFD8] transition-colors min-w-0"
                     >
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
                         <div className="w-8 h-8 bg-[#F9EBEF] text-[#BE346E] rounded-full flex items-center justify-center text-xs font-extrabold uppercase">
                           {(b.name ?? "A").substring(0, 2)}
                         </div>
@@ -269,19 +269,12 @@ export default function CustomerDashboard() {
                 </div>
               )}
             </div>
-          </motion.div>
-
-
+          </div>
         </div>
 
         {/* Bookings List */}
-        <div className="md:col-span-2 flex flex-col gap-6">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.2 }}
-            className="glass-panel p-6"
-          >
+        <div className="md:col-span-2 min-w-0 flex flex-col gap-6">
+          <div className="glass-panel p-5 sm:p-6 min-w-0 w-full">
             <h2 className="text-xl font-bold text-[#3A2622] mb-6">Daftar Riwayat Reservasi</h2>
 
             {isLoading ? (
@@ -309,7 +302,7 @@ export default function CustomerDashboard() {
                       key={booking.id}
                       className="bg-white/50 border border-[#E8DFD8] rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-[#E8DFD8] transition-colors shadow-sm hover:shadow-md"
                     >
-                      <div className="flex items-start gap-4">
+                      <div className="flex items-start gap-3.5 min-w-0 flex-1">
                         <div className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0 bg-[#F9EBEF] text-[#BE346E]">
                           <Calendar size={20} />
                         </div>
@@ -356,7 +349,7 @@ export default function CustomerDashboard() {
                 })}
               </div>
             )}
-          </motion.div>
+          </div>
         </div>
       </div>
 
