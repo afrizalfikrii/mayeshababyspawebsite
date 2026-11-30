@@ -19,6 +19,13 @@ export function getServiceClassification(s?: ServiceLike | null): "Bayi" | "Anak
   return "Bayi";
 }
 
+function formatMonthsEndpoint(months: number): string {
+  if (months < 12) return `${months} Bulan`;
+  const years = Math.floor(months / 12);
+  const rem = months % 12;
+  return rem === 0 ? `${years} Tahun` : `${years} Tahun ${rem} Bulan`;
+}
+
 export function formatServiceAge(
   service: Pick<Service, "category" | "age_min_months" | "age_max_months">
 ): string {
@@ -40,5 +47,5 @@ export function formatServiceAge(
     return `${minYears}–${maxYears} Tahun`;
   }
 
-  return `${min}–${max} Bulan`;
+  return `${formatMonthsEndpoint(min)} – ${formatMonthsEndpoint(max)}`;
 }
