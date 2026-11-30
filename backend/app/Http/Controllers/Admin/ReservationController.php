@@ -7,13 +7,12 @@ use App\Http\Requests\AdminRescheduleRequest;
 use App\Http\Requests\VerifyReservationRequest;
 use App\Http\Resources\ReservationResource;
 use App\Models\Reservation;
-use App\Models\Service;
 use App\Models\Therapist;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Log;
 
 class ReservationController extends Controller
 {
@@ -54,27 +53,31 @@ class ReservationController extends Controller
         // Run lazy cancellation first so stats are accurate
         Reservation::expired()->update(['status' => Reservation::STATUS_CANCELLED]);
 
-        $today = now()->toDateString();
+        $today = Carbon::now('Asia/Jakarta')->toDateString();
 
-        $todayBookings = Reservation::whereDate('reservation_date', $today)
-            ->where('status', '!=', Reservation::STATUS_CANCELLED)
-            ->count();
+        $summary = Reservation::selectRaw(
+            "COALESCE(SUM(CASE WHEN DATE(reservation_date) = ? AND status != ? THEN 1 ELSE 0 END), 0) as today_bookings,
+             COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) as completed_sessions,
+             COALESCE(SUM(CASE WHEN status IN (?, ?) THEN total_price ELSE 0 END), 0) as total_revenue",
+            [
+                $today,
+                Reservation::STATUS_CANCELLED,
+                Reservation::STATUS_COMPLETED,
+                Reservation::STATUS_CONFIRMED,
+                Reservation::STATUS_COMPLETED,
+            ]
+        )->first();
 
         $totalCustomers = \App\Models\User::where('role', 'customer')->count();
-
-        $completedSessions = Reservation::where('status', Reservation::STATUS_COMPLETED)->count();
-
-        $revenue = Reservation::whereIn('status', [Reservation::STATUS_CONFIRMED, Reservation::STATUS_COMPLETED])
-            ->sum('total_price');
 
         return response()->json([
             'success' => true,
             'message' => 'Data statistik berhasil dimuat.',
             'data' => [
-                'today_bookings' => $todayBookings,
+                'today_bookings' => (int) ($summary->today_bookings ?? 0),
                 'total_customers' => $totalCustomers,
-                'completed_sessions' => $completedSessions,
-                'total_revenue' => (float) $revenue,
+                'completed_sessions' => (int) ($summary->completed_sessions ?? 0),
+                'total_revenue' => (float) ($summary->total_revenue ?? 0),
             ],
         ]);
     }
@@ -131,9 +134,11 @@ class ReservationController extends Controller
                 'data' => new ReservationResource($reservation->load(['user', 'service', 'therapist', 'baby'])),
             ]);
         } catch (\Throwable $e) {
+            Log::error('Admin failed to verify reservation', ['reservation_id' => $reservation->id, 'error' => $e->getMessage()]);
+
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal memperbarui status reservasi: ' . $e->getMessage(),
+                'message' => 'Gagal memperbarui status reservasi. Silakan coba lagi.',
                 'data' => null,
             ], 500);
         }
@@ -153,7 +158,21 @@ class ReservationController extends Controller
      */
     public function reschedule(AdminRescheduleRequest $request, Reservation $reservation): JsonResponse
     {
-        // Only confirmed or pending reservations can be rescheduled
+        if (
+            $reservation->status === Reservation::STATUS_PENDING &&
+            $reservation->expires_at &&
+            $reservation->expires_at->isPast()
+        ) {
+            $reservation->update(['status' => Reservation::STATUS_CANCELLED]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Reservasi pending ini sudah melewati batas waktu pembayaran 15 menit dan dibatalkan otomatis.',
+                'data' => null,
+            ], 422);
+        }
+
+        // Only confirmed, waiting_verification, or pending reservations can be rescheduled
         if (
             !in_array($reservation->status, [
                 Reservation::STATUS_CONFIRMED,
@@ -169,6 +188,8 @@ class ReservationController extends Controller
         }
 
         try {
+            Reservation::expired()->update(['status' => Reservation::STATUS_CANCELLED]);
+
             return DB::transaction(function () use ($request, $reservation): JsonResponse {
                 // Load the service to recalculate end time
                 $service = $reservation->service ?? $reservation->load('service')->service;
@@ -179,6 +200,14 @@ class ReservationController extends Controller
 
                 // Capacity check at the NEW slot (excluding this reservation itself)
                 $totalActiveTherapists = Therapist::where('is_active', true)->count();
+
+                if ($totalActiveTherapists === 0) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Tidak ada terapis aktif yang tersedia untuk penjadwalan ulang.',
+                        'data' => null,
+                    ], 409);
+                }
 
                 $overlappingReservations = Reservation::where('reservation_date', $newDate)
                     ->whereNotIn('status', [Reservation::STATUS_CANCELLED])
@@ -221,14 +250,12 @@ class ReservationController extends Controller
                     $assignedTherapistId = $availableTherapist?->id;
                 }
 
-                // Update the reservation
+                // Pertahankan status pembayaran sebelumnya agar reservasi belum lunas tidak otomatis menjadi confirmed
                 $reservation->update([
                     'reservation_date' => $newDate,
                     'start_time' => $startTime->format('H:i:s'),
                     'end_time' => $endTime->format('H:i:s'),
                     'therapist_id' => $assignedTherapistId,
-                    'status' => Reservation::STATUS_CONFIRMED,
-                    'expires_at' => null,  // Remove expiry after reschedule
                     'notes' => $request->notes
                         ? ($reservation->notes ? $reservation->notes . ' | [Rescheduled]: ' . $request->notes : '[Rescheduled]: ' . $request->notes)
                         : ($reservation->notes && str_contains($reservation->notes, '[Rescheduled]') ? $reservation->notes : ($reservation->notes ? $reservation->notes . ' | [Rescheduled]' : '[Rescheduled]')),
@@ -241,25 +268,13 @@ class ReservationController extends Controller
                 ]);
             });
         } catch (\Throwable $e) {
+            Log::error('Admin failed to reschedule reservation', ['reservation_id' => $reservation->id, 'error' => $e->getMessage()]);
+
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal melakukan reschedule: ' . $e->getMessage(),
+                'message' => 'Gagal melakukan reschedule. Silakan coba lagi.',
                 'data' => null,
             ], 500);
         }
-    }
-
-    /**
-     * Generate a unique booking code: BSP-YYYYMMDD-XXXXX
-     */
-    private function generateBookingCode(string $date): string
-    {
-        $dateStr = Carbon::parse($date)->format('Ymd');
-
-        do {
-            $code = 'BSP-' . $dateStr . '-' . strtoupper(Str::random(5));
-        } while (Reservation::where('booking_code', $code)->exists());
-
-        return $code;
     }
 }

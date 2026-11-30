@@ -218,7 +218,7 @@ export default function AdminDashboard() {
     if (s?.age_max_months !== null && s?.age_max_months !== undefined && s.age_max_months <= 12) {
       return "Bayi";
     }
-    if (r.baby_age > 12) {
+    if (r.baby_age != null && r.baby_age > 12) {
       return "Anak";
     }
     return "Bayi";
@@ -572,7 +572,7 @@ export default function AdminDashboard() {
       const timeSlot = `"${(r.start_time ?? "").slice(0, 5)} - ${(r.end_time ?? "").slice(0, 5)} WIB"`;
       const customerInfo = `"#${r.user?.id ?? "-"} - ${(r.user?.name ?? "Pelanggan").replace(/"/g, '""')}"`;
       const babyName = `"${(r.baby_name ?? "-").replace(/"/g, '""')}"`;
-      const babyAge = `"${r.baby_age} Bulan"`;
+      const babyAge = r.baby_age != null ? `"${r.baby_age} Bulan"` : '"-"';
       const classification = `"${getReservationClassification(r)}"`;
       const serviceName = r.service?.name ? `"${r.service.name.replace(/"/g, '""')}"` : '"-"';
       const therapistName = `"${r.therapist?.name ?? "Otomatis"}"`;

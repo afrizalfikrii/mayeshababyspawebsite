@@ -8,6 +8,7 @@ use App\Http\Requests\UpdateServiceRequest;
 use App\Http\Resources\ServiceResource;
 use App\Models\Service;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Log;
 
 class ServiceController extends Controller
 {
@@ -51,9 +52,11 @@ class ServiceController extends Controller
                 'data' => new ServiceResource($service),
             ], 201);
         } catch (\Throwable $e) {
+            Log::error('Failed to create service', ['error' => $e->getMessage()]);
+
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal menambahkan layanan: ' . $e->getMessage(),
+                'message' => 'Gagal menambahkan layanan. Silakan coba lagi.',
                 'data' => null,
             ], 500);
         }
@@ -73,9 +76,11 @@ class ServiceController extends Controller
                 'data' => new ServiceResource($service->fresh()),
             ]);
         } catch (\Throwable $e) {
+            Log::error('Failed to update service', ['service_id' => $service->id, 'error' => $e->getMessage()]);
+
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal memperbarui layanan: ' . $e->getMessage(),
+                'message' => 'Gagal memperbarui layanan. Silakan coba lagi.',
                 'data' => null,
             ], 500);
         }
@@ -108,9 +113,11 @@ class ServiceController extends Controller
                 'data' => null,
             ]);
         } catch (\Throwable $e) {
+            Log::error('Failed to delete service', ['service_id' => $service->id, 'error' => $e->getMessage()]);
+
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal menghapus layanan: ' . $e->getMessage(),
+                'message' => 'Gagal menghapus layanan. Silakan coba lagi.',
                 'data' => null,
             ], 500);
         }

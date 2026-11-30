@@ -28,7 +28,7 @@ class RecommendationController extends Controller
         /** @var \App\Models\User $user */
         $user = $request->user();
 
-        $topN            = min((int) $request->query('top', 3), 10); // default 3, maks 10
+        $topN            = max(1, min((int) $request->query('top', 3), 10)); // default 3, rentang 1–10
         $recommendations = $this->recommendationService->recommend($user, $topN);
 
         $isColdStart   = $recommendations->every(fn($s) => is_null($s->similarity_score));

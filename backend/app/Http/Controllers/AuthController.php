@@ -10,6 +10,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -41,9 +42,11 @@ class AuthController extends Controller
                 ],
             ], 201);
         } catch (\Throwable $e) {
+            Log::error('Registration failed', ['error' => $e->getMessage()]);
+
             return response()->json([
                 'success' => false,
-                'message' => 'Pendaftaran akun gagal: ' . $e->getMessage(),
+                'message' => 'Pendaftaran akun gagal. Silakan coba lagi nanti.',
                 'data'    => null,
             ], 500);
         }
@@ -103,9 +106,11 @@ class AuthController extends Controller
                 'data'    => $e->errors(),
             ], 422);
         } catch (\Throwable $e) {
+            Log::error('Login failed', ['error' => $e->getMessage()]);
+
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal masuk: ' . $e->getMessage(),
+                'message' => 'Gagal masuk ke sistem. Silakan coba lagi nanti.',
                 'data'    => null,
             ], 500);
         }

@@ -56,13 +56,6 @@ class Reservation extends Model
     const STATUS_COMPLETED            = 'completed';
 
     /**
-     * The total number of therapists that can serve simultaneously.
-     * Used for capacity-based slot locking.
-     * This is a soft config — the real source of truth is the therapists table.
-     */
-    const CAPACITY_PER_SLOT = 2;
-
-    /**
      * Get the user who made the reservation.
      */
     public function user(): BelongsTo

@@ -13,6 +13,7 @@ use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -56,6 +57,9 @@ class ReservationController extends Controller
             'service_id.exists'   => 'Layanan yang dipilih tidak valid atau tidak ditemukan.',
         ]);
 
+        // Lazy Cancellation: pastikan slot yang sudah lewat batas 15 menit langsung dibebaskan
+        Reservation::expired()->update(['status' => Reservation::STATUS_CANCELLED]);
+
         $date = $request->date;
         $service = Service::where('id', $request->service_id)->where('is_active', true)->firstOrFail();
 
@@ -69,6 +73,13 @@ class ReservationController extends Controller
         $now = Carbon::now('Asia/Jakarta');
         $isToday = $date === $now->toDateString();
         $isPastDate = $date < $now->toDateString();
+
+        // Ambil semua reservasi aktif pada tanggal tersebut dalam 1 query saja (hindari 8x COUNT query)
+        $dayReservations = $isPastDate
+            ? collect()
+            : Reservation::where('reservation_date', $date)
+                ->whereNotIn('status', [Reservation::STATUS_CANCELLED])
+                ->get(['start_time', 'end_time']);
 
         foreach ($timeSlots as $slotTime) {
             $startTime = Carbon::createFromFormat('H:i', $slotTime);
@@ -88,12 +99,12 @@ class ReservationController extends Controller
                 continue;
             }
 
-            // Count how many active reservations overlap with this slot
-            $booked = Reservation::where('reservation_date', $date)
-                ->whereNotIn('status', [Reservation::STATUS_CANCELLED])
-                ->where('start_time', '<', $endTime->format('H:i:s'))
-                ->where('end_time', '>', $startTime->format('H:i:s'))
-                ->count();
+            // Hitung reservasi aktif yang tumpang tindih dengan slot ini di memori PHP
+            $slotStartStr = $startTime->format('H:i:s');
+            $slotEndStr   = $endTime->format('H:i:s');
+            $booked = $dayReservations->filter(
+                fn ($r) => $r->start_time < $slotEndStr && $r->end_time > $slotStartStr
+            )->count();
 
             $available = max(0, $totalCapacity - $booked);
 
@@ -189,6 +200,19 @@ class ReservationController extends Controller
                 $assignedTherapistId = null;
 
                 if ($request->therapist_id) {
+                    // Pastikan terapis yang dipilih masih aktif
+                    $requestedTherapist = Therapist::where('id', $request->therapist_id)
+                        ->where('is_active', true)
+                        ->first();
+
+                    if (! $requestedTherapist) {
+                        return response()->json([
+                            'success' => false,
+                            'message' => 'Terapis pilihan Anda sedang tidak aktif. Silakan pilih terapis lain atau "Bebas / Mana Saja".',
+                            'data'    => null,
+                        ], 422);
+                    }
+
                     // Check if the specifically-requested therapist is still free in this slot
                     $isTherapistBusy = $overlappingReservations
                         ->where('therapist_id', $request->therapist_id)
@@ -234,8 +258,8 @@ class ReservationController extends Controller
                     $babyAge  = (int) Carbon::parse($baby->birth_date)->diffInMonths(Carbon::parse($request->reservation_date));
                     $notes    = $request->notes ?? $baby->notes;
                 } else {
-                    // Manual input — must supply baby_name & baby_age
-                    if (! $request->baby_name || ! $request->baby_age) {
+                    // Manual input — must supply baby_name & baby_age (0 bulan diperbolehkan untuk bayi baru lahir)
+                    if (! $request->filled('baby_name') || $request->baby_age === null || $request->baby_age === '') {
                         return response()->json([
                             'success' => false,
                             'message' => 'Data bayi wajib diisi (nama & usia) untuk layanan ini.',
@@ -243,7 +267,7 @@ class ReservationController extends Controller
                         ], 422);
                     }
                     $babyName = $request->baby_name;
-                    $babyAge  = $request->baby_age;
+                    $babyAge  = (int) $request->baby_age;
                 }
 
                 // 7. Generate unique booking code: BSP-YYYYMMDD-XXXXX
@@ -283,9 +307,11 @@ class ReservationController extends Controller
                 'data' => null,
             ], 404);
         } catch (\Throwable $e) {
+            Log::error('Failed to create reservation', ['user_id' => $request->user()?->id, 'error' => $e->getMessage()]);
+
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal membuat reservasi: ' . $e->getMessage(),
+                'message' => 'Gagal membuat reservasi. Silakan coba lagi.',
                 'data' => null,
             ], 500);
         }
@@ -304,6 +330,21 @@ class ReservationController extends Controller
                     'message' => 'Anda tidak diizinkan mengunggah bukti pembayaran untuk reservasi ini.',
                     'data' => null,
                 ], 403);
+            }
+
+            // Tolak unggah bukti jika batas waktu pembayaran 15 menit sudah terlampaui
+            if (
+                $reservation->status === Reservation::STATUS_PENDING &&
+                $reservation->expires_at &&
+                $reservation->expires_at->isPast()
+            ) {
+                $reservation->update(['status' => Reservation::STATUS_CANCELLED]);
+
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Batas waktu pembayaran 15 menit telah habis. Reservasi dibatalkan otomatis.',
+                    'data' => null,
+                ], 422);
             }
 
             // Only pending reservations can have proof uploaded
@@ -347,9 +388,11 @@ class ReservationController extends Controller
                 'data' => new ReservationResource($reservation->load(['service', 'therapist'])),
             ]);
         } catch (\Throwable $e) {
+            Log::error('Failed to upload payment proof', ['reservation_id' => $reservation->id, 'error' => $e->getMessage()]);
+
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal mengunggah bukti pembayaran: ' . $e->getMessage(),
+                'message' => 'Gagal mengunggah bukti pembayaran. Silakan coba lagi.',
                 'data' => null,
             ], 500);
         }
@@ -368,6 +411,21 @@ class ReservationController extends Controller
                 'message' => 'Anda tidak diizinkan mengubah jadwal reservasi ini.',
                 'data' => null,
             ], 403);
+        }
+
+        // Tolak reschedule jika reservasi pending sudah melewati batas pembayaran 15 menit
+        if (
+            $reservation->status === Reservation::STATUS_PENDING &&
+            $reservation->expires_at &&
+            $reservation->expires_at->isPast()
+        ) {
+            $reservation->update(['status' => Reservation::STATUS_CANCELLED]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Batas waktu pembayaran 15 menit telah habis. Reservasi ini telah dibatalkan otomatis.',
+                'data' => null,
+            ], 422);
         }
 
         // Only active reservations (pending, waiting_verification, or confirmed) can be rescheduled
@@ -401,6 +459,8 @@ class ReservationController extends Controller
         }
 
         try {
+            Reservation::expired()->update(['status' => Reservation::STATUS_CANCELLED]);
+
             return DB::transaction(function () use ($request, $reservation): JsonResponse {
                 $service = $reservation->service ?? $reservation->load('service')->service;
                 $startTime = Carbon::createFromFormat('H:i', $request->start_time);
@@ -409,6 +469,14 @@ class ReservationController extends Controller
 
                 // Capacity check at new slot
                 $totalActiveTherapists = Therapist::where('is_active', true)->count();
+
+                if ($totalActiveTherapists === 0) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Maaf, tidak ada terapis yang tersedia saat ini. Silakan hubungi kami.',
+                        'data' => null,
+                    ], 409);
+                }
 
                 $overlappingReservations = Reservation::where('reservation_date', $newDate)
                     ->whereNotIn('status', [Reservation::STATUS_CANCELLED])
@@ -458,9 +526,11 @@ class ReservationController extends Controller
                 ]);
             });
         } catch (\Throwable $e) {
+            Log::error('Failed to reschedule reservation', ['reservation_id' => $reservation->id, 'error' => $e->getMessage()]);
+
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal mengubah jadwal: ' . $e->getMessage(),
+                'message' => 'Gagal mengubah jadwal. Silakan coba lagi.',
                 'data' => null,
             ], 500);
         }

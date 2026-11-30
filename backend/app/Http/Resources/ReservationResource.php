@@ -25,7 +25,7 @@ class ReservationResource extends JsonResource
                 : null,
             'expires_at'          => $this->expires_at?->toISOString(),
             'baby_name'           => $this->baby_name,
-            'baby_age'            => (int) $this->baby_age,
+            'baby_age'            => $this->baby_age !== null ? (int) $this->baby_age : null,
             'notes'               => $this->notes,
             'created_at'          => $this->created_at?->toISOString(),
             'updated_at'          => $this->updated_at?->toISOString(),

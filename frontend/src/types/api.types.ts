@@ -84,7 +84,7 @@ export interface Reservation {
   payment_proof_url: string | null;
   expires_at: string | null;
   baby_name: string;
-  baby_age: number;
+  baby_age: number | null;
   notes: string | null;
   delivery_address: string | null;
   created_at: string;
