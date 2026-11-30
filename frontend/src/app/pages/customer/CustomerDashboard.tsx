@@ -12,6 +12,7 @@ import {
   Baby as BabyIcon,
   PencilSimple as Pencil,
   Check,
+  ArrowsClockwise as RefreshCw,
 } from "@phosphor-icons/react";
 import { motion, AnimatePresence } from "motion/react";
 import { useAuth } from "@/context/AuthContext";
@@ -312,6 +313,11 @@ export default function CustomerDashboard() {
                             <span className={`text-xs px-2.5 py-0.5 rounded-full border font-semibold ${status.bg}`}>
                               {status.label}
                             </span>
+                            {booking.is_rescheduled && (
+                              <span className="inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-700 font-semibold">
+                                <RefreshCw size={11} /> Dijadwalkan Ulang
+                              </span>
+                            )}
                           </div>
                           <h4 className="font-bold text-[#3A2622] text-base">{booking.service?.name ?? "Layanan"}</h4>
                           <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs font-medium text-[#6E5D58]">

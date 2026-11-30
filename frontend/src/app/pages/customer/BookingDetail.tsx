@@ -16,6 +16,7 @@ import {
   Printer,
   Star,
   Sparkle as Sparkles,
+  ArrowsClockwise as RefreshCw,
   X,
 } from "@phosphor-icons/react";
 import { motion, AnimatePresence } from "motion/react";
@@ -270,6 +271,30 @@ export default function BookingDetail() {
             <p className="text-[#6E5D58] text-sm mb-6 bg-[#F7F3EE] p-4 rounded-xl border border-[#E8DFD8] font-medium">
               {status.desc}
             </p>
+
+            {booking.is_rescheduled && (
+              <div className="mb-6 p-4 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-3">
+                <RefreshCw size={18} className="text-amber-700 shrink-0 mt-0.5" />
+                <div className="text-xs sm:text-sm text-amber-900 leading-relaxed">
+                  <p className="font-bold">Jadwal Sesi Telah Diubah (Reschedule)</p>
+                  <p className="mt-0.5 text-amber-800">
+                    Jadwal terbaru Anda adalah{" "}
+                    <span className="font-bold">
+                      {booking.reservation_date
+                        ? new Date(booking.reservation_date).toLocaleDateString("id-ID", {
+                            weekday: "long",
+                            day: "numeric",
+                            month: "long",
+                            year: "numeric",
+                          })
+                        : "-"}{" "}
+                      pukul {booking.start_time ? booking.start_time.substring(0, 5) : "-"} WIB
+                    </span>
+                    . Mohon hadir sesuai jadwal terbaru ini.
+                  </p>
+                </div>
+              </div>
+            )}
 
             <div className="grid sm:grid-cols-2 gap-8">
               {/* Sesi Info */}

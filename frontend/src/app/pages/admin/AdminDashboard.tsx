@@ -627,12 +627,41 @@ export default function AdminDashboard() {
     }
     setIsRescheduling(true);
     try {
-      await adminRescheduleReservation(rescheduleModal.reservation.id, {
-        reservation_date: rescheduleModal.date,
-        start_time: rescheduleModal.time,
-        notes: rescheduleModal.notes || undefined,
+      const targetReservation = rescheduleModal.reservation;
+      const newDate = rescheduleModal.date;
+      const newTime = rescheduleModal.time;
+      const newNotes = rescheduleModal.notes.trim();
+
+      await adminRescheduleReservation(targetReservation.id, {
+        reservation_date: newDate,
+        start_time: newTime,
+        notes: newNotes || undefined,
       });
-      toast.success("Jadwal reservasi berhasil diubah.");
+
+      const formattedNewDate = new Date(newDate).toLocaleDateString("id-ID", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      });
+      const waMessage = `Halo Kak ${targetReservation.user?.name || "Bunda"}, jadwal reservasi ${targetReservation.booking_code} (${targetReservation.service?.name || "Baby Spa"}) di Mayesha Baby Spa telah diperbarui menjadi ${formattedNewDate} pukul ${newTime} WIB.${newNotes ? ` Catatan: ${newNotes}.` : ""} Mohon konfirmasinya ya, terima kasih.`;
+      const waLink = targetReservation.user?.phone_number
+        ? getWaLinkFromPhone(targetReservation.user.phone_number, waMessage)
+        : null;
+
+      if (waLink && waLink !== "-") {
+        toast.success("Jadwal reservasi berhasil diubah.", {
+          description: "Klik tombol di samping untuk langsung mengabari pelanggan via WhatsApp.",
+          duration: 10000,
+          action: {
+            label: "Kabari via WA",
+            onClick: () => window.open(waLink, "_blank", "noopener,noreferrer"),
+          },
+        });
+      } else {
+        toast.success("Jadwal reservasi berhasil diubah.");
+      }
+
       setRescheduleModal({ isOpen: false, reservation: null, date: "", time: "", notes: "" });
       fetchReservations();
       fetchStats();
@@ -1220,7 +1249,9 @@ export default function AdminDashboard() {
                                 <a
                                   href={getWaLinkFromPhone(
                                     r.user.phone_number,
-                                    `Halo Kak ${r.user.name || "Bunda"}, kami dari Admin Mayesha Baby Spa terkait reservasi (${r.booking_code}) untuk ${r.baby_name ? `anak ${r.baby_name}` : `layanan ${r.service?.name || "Baby Spa"}`}.`
+                                    r.is_rescheduled
+                                      ? `Halo Kak ${r.user.name || "Bunda"}, jadwal reservasi ${r.booking_code} (${r.service?.name || "Baby Spa"}) di Mayesha Baby Spa telah diperbarui menjadi ${new Date(r.reservation_date).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} pukul ${r.start_time.substring(0, 5)} WIB. Mohon konfirmasinya ya, terima kasih.`
+                                      : `Halo Kak ${r.user.name || "Bunda"}, kami dari Admin Mayesha Baby Spa terkait reservasi (${r.booking_code}) untuk ${r.baby_name ? `anak ${r.baby_name}` : `layanan ${r.service?.name || "Baby Spa"}`}.`
                                   )}
                                   target="_blank"
                                   rel="noopener noreferrer"
