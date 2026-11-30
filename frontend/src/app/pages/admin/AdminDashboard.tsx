@@ -60,6 +60,7 @@ import {
 import type { Reservation, Service, ServiceCategory, Therapist } from "@/types/api.types";
 import { getStorageUrl } from "@/lib/axios";
 import { formatServiceAge, getServiceClassification } from "@/lib/serviceFormat";
+import { exportReservationsToExcel } from "@/lib/exportExcel";
 
 type ServiceFormState = {
   id?: number;
@@ -126,6 +127,7 @@ export default function AdminDashboard() {
   const [chartYear, setChartYear] = useState<number>(new Date().getFullYear());
   const [topServicesSort, setTopServicesSort] = useState<"most" | "least">("most");
   const [showAllTopServices, setShowAllTopServices] = useState<boolean>(false);
+  const [isExportingExcel, setIsExportingExcel] = useState<boolean>(false);
 
 
 
@@ -544,94 +546,48 @@ export default function AdminDashboard() {
     return `https://wa.me/${cleaned}${textParam}`;
   };
 
-  const handleExportCSV = () => {
+  const handleExportExcel = async () => {
     const sourceData = activeMenu === "reports" ? reportFilteredReservations : filteredReservations;
-    const headers = [
-      "NO",
-      "Kode Booking",
-      "Tanggal Transaksi",
-      "Jam Sesi",
-      "ID & Nama Pelanggan",
-      "Nama Bayi/Anak",
-      "Umur",
-      "Klasifikasi (Bayi/Anak/Ibu)",
-      "Nama Layanan",
-      "Terapis",
-      "No WA",
-      "Link WA",
-      "Alamat / Catatan",
-      "Status",
-      "Nominal Dibayar (Rp)",
-    ];
-    const rows = sourceData.map((r, idx) => {
-      const dateFormatted = new Date(getReservationDateStr(r)).toLocaleDateString("id-ID", {
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric",
+    if (sourceData.length === 0) {
+      toast.error("Tidak ada data transaksi untuk diekspor.");
+      return;
+    }
+
+    const periodLabel =
+      reportStartDate && reportEndDate
+        ? `${reportStartDate} s/d ${reportEndDate}`
+        : reportStartDate
+          ? `Mulai ${reportStartDate}`
+          : reportEndDate
+            ? `Sampai ${reportEndDate}`
+            : "Semua Periode";
+
+    const segmentLabel =
+      reportSegment === "all"
+        ? "Semua Segmen"
+        : reportSegment === "Bayi"
+          ? "Bayi (0–1 Thn)"
+          : reportSegment === "Anak"
+            ? "Anak (1–5 Thn)"
+            : "Ibu (Mom)";
+
+    setIsExportingExcel(true);
+    try {
+      await exportReservationsToExcel({
+        reservations: sourceData,
+        periodLabel,
+        segmentLabel,
+        getDateStr: getReservationDateStr,
+        getClassification: getReservationClassification,
+        isPaid: isPaidReservation,
       });
-      const timeSlot = `"${(r.start_time ?? "").slice(0, 5)} - ${(r.end_time ?? "").slice(0, 5)} WIB"`;
-      const customerInfo = `"#${r.user?.id ?? "-"} - ${(r.user?.name ?? "Pelanggan").replace(/"/g, '""')}"`;
-      const babyName = `"${(r.baby_name ?? "-").replace(/"/g, '""')}"`;
-      const babyAge = r.baby_age != null ? `"${r.baby_age} Bulan"` : '"-"';
-      const classification = `"${getReservationClassification(r)}"`;
-      const serviceName = r.service?.name ? `"${r.service.name.replace(/"/g, '""')}"` : '"-"';
-      const therapistName = `"${r.therapist?.name ?? "Otomatis"}"`;
-      const phone = `"${r.user?.phone_number ?? "-"}"`;
-      const waLink = !r.user?.phone_number ? '"-"' : `"${getWaLinkFromPhone(r.user.phone_number)}"`;
-      const notes = r.notes ? `"${r.notes.replace(/"/g, '""')}"` : '"-"';
-      const statusLabel = `"${r.status}"`;
-      const price = `"${Number(r.total_price).toLocaleString("id-ID")}"`;
-
-      return [
-        idx + 1,
-        `"${r.booking_code}"`,
-        dateFormatted,
-        timeSlot,
-        customerInfo,
-        babyName,
-        babyAge,
-        classification,
-        serviceName,
-        therapistName,
-        phone,
-        waLink,
-        notes,
-        statusLabel,
-        price,
-      ].join(",");
-    });
-
-    const totalSum = sourceData
-      .filter(isPaidReservation)
-      .reduce((sum, r) => sum + Number(r.total_price), 0);
-    const footerRow = [
-      '""',
-      '""',
-      '""',
-      '""',
-      '""',
-      '""',
-      '""',
-      '""',
-      '""',
-      '""',
-      '""',
-      '""',
-      '""',
-      '"TOTAL PENDAPATAN"',
-      `"Rp ${totalSum.toLocaleString("id-ID")}"`,
-    ].join(",");
-
-    const csvContent = "\uFEFF" + [headers.join(","), ...rows, footerRow].join("\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", `Laporan_Transaksi_Mayesha_Spa_${new Date().toISOString().split("T")[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    toast.success("Laporan transaksi dan keuangan (CSV) berhasil diunduh.");
+      toast.success("Laporan transaksi (.xlsx) berhasil diunduh.");
+    } catch (err) {
+      console.error("Failed to export Excel:", err);
+      toast.error("Gagal membuat file Excel. Silakan coba lagi.");
+    } finally {
+      setIsExportingExcel(false);
+    }
   };
 
   useEffect(() => {
@@ -1698,10 +1654,12 @@ export default function AdminDashboard() {
                     </button>
                     <button
                       type="button"
-                      onClick={handleExportCSV}
-                      className="px-4 py-2 font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl flex items-center gap-1.5 shadow-md shadow-emerald-100 transition-all cursor-pointer"
+                      onClick={handleExportExcel}
+                      disabled={isExportingExcel}
+                      className="px-4 py-2 font-bold text-xs bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-xl flex items-center gap-1.5 shadow-md shadow-emerald-100 transition-all cursor-pointer"
                     >
-                      <Download size={14} /> Export CSV/Excel
+                      {isExportingExcel ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+                      {isExportingExcel ? "Menyiapkan..." : "Export Excel (.xlsx)"}
                     </button>
                     <button
                       type="button"
