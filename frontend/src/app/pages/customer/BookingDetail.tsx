@@ -282,11 +282,11 @@ export default function BookingDetail() {
                     <span className="font-bold">
                       {booking.reservation_date
                         ? new Date(booking.reservation_date).toLocaleDateString("id-ID", {
-                            weekday: "long",
-                            day: "numeric",
-                            month: "long",
-                            year: "numeric",
-                          })
+                          weekday: "long",
+                          day: "numeric",
+                          month: "long",
+                          year: "numeric",
+                        })
                         : "-"}{" "}
                       pukul {booking.start_time ? booking.start_time.substring(0, 5) : "-"} WIB
                     </span>
@@ -705,7 +705,7 @@ export default function BookingDetail() {
             >
               <div className="flex items-center justify-between">
                 <div>
-                  <h3 className="text-xl font-bold text-[#3A2622]">Ubah Jadwal Sesi Spa 🌸</h3>
+                  <h3 className="text-xl font-bold text-[#3A2622]">Ubah Jadwal Sesi Spa</h3>
                   <p className="text-xs text-[#6E5D58] mt-0.5">Pilih tanggal dan jam kedatangan yang baru</p>
                 </div>
                 <button
