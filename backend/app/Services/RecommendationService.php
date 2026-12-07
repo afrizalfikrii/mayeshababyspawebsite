@@ -286,7 +286,22 @@ class RecommendationService
         );
 
         if (! $hasTherapeuticComplaintHistory) {
-            return $candidates;
+            // Pelanggan tanpa riwayat keluhan sakit (murni spa/relaksasi rutin):
+            // hindari menyarankan layanan anak sakit (pijat keluhan & uap/nebulizer/infrared)
+            // selama kandidat sehat/umum (baby_and_kids, mom_treatment, Potong Kuku, Tapping) mencukupi.
+            $wellnessCandidates = $candidates
+                ->reject(fn(Service $s) => $this->isTherapeuticComplaintMassage($s) || $this->isCoreRecoveryTherapy($s))
+                ->values();
+
+            if ($wellnessCandidates->count() >= $topN) {
+                return $wellnessCandidates;
+            }
+
+            $withoutComplaintMassage = $candidates
+                ->reject(fn(Service $s) => $this->isTherapeuticComplaintMassage($s))
+                ->values();
+
+            return $withoutComplaintMassage->count() >= $topN ? $withoutComplaintMassage : $candidates;
         }
 
         $latestReservation = $history
