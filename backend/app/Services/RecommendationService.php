@@ -240,6 +240,11 @@ class RecommendationService
             }
         }
 
+        // Filter aturan klinis mitra: pasca terapi keluhan/sakit, hindari menawarkan
+        // pijat keluhan lain atau tindakan khusus (seperti Tindik) dan fokuskan pada
+        // terapi pendukung pemulihan (Sinar / Infrared, Uap / Nebulizer, Nebulizer + Infrared).
+        $candidates = $this->applyClinicalDomainFilter($candidates, $history, $topN);
+
         // ── Profil pelanggan ──────────────────────────────────────────────────
         $customerProfile = $this->buildCustomerProfile($history, $maxPrice, $minPrice);
 
@@ -254,6 +259,128 @@ class RecommendationService
             ->sortByDesc('similarity_score')
             ->take($topN)
             ->values();
+    }
+
+    /**
+     * Saring kandidat berdasarkan aturan klinis mitra (Mayesha Baby Spa):
+     * - Tindakan elektif sekali pakai (seperti Tindik) tidak disarankan otomatis pada
+     *   rekomendasi rutin spa/terapi selama kandidat lain masih mencukupi.
+     * - Jika sesi paling terakhir pelanggan adalah pijat keluhan/sakit (mis. Pijat Batuk Pilek,
+     *   Pijat Nafsu Makan), fokuskan rekomendasi ke terapi pemulihan (Sinar, Uap, Nebulizer).
+     * - Jika riwayat lama ada terapi keluhan namun sesi paling terakhir sudah spa rutin/sehat
+     *   (mis. Baby 0–1 Tahun), tampilkan kombinasi layanan spa & terapi pendukung (tanpa
+     *   menawarkan pijat keluhan lain atau tindakan non-terapi seperti Tindik / Potong Kuku).
+     */
+    private function applyClinicalDomainFilter(Collection $candidates, Collection $history, int $topN): Collection
+    {
+        // Kecualikan tindakan elektif khusus (Tindik) dari rekomendasi rutin spa/terapi
+        $withoutElective = $candidates
+            ->reject(fn(Service $s) => $this->isElectiveOneTimeProcedure($s))
+            ->values();
+        if ($withoutElective->count() >= $topN) {
+            $candidates = $withoutElective;
+        }
+
+        $hasTherapeuticComplaintHistory = $history->contains(
+            fn(Reservation $res) => $res->service && $this->isTherapeuticComplaintMassage($res->service)
+        );
+
+        if (! $hasTherapeuticComplaintHistory) {
+            return $candidates;
+        }
+
+        $latestReservation = $history
+            ->filter(fn(Reservation $res) => $res->service !== null)
+            ->sortByDesc(fn(Reservation $res) => sprintf(
+                '%s %s %010d',
+                $res->reservation_date ? $res->reservation_date->format('Y-m-d') : '',
+                (string) ($res->start_time ?? '00:00:00'),
+                (int) $res->id
+            ))
+            ->first();
+
+        $isLatestTherapeuticComplaint = $latestReservation?->service
+            ? $this->isTherapeuticComplaintMassage($latestReservation->service)
+            : false;
+
+        if ($isLatestTherapeuticComplaint) {
+            // Sesi terakhir masih keluhan/sakit → prioritaskan Sinar, Uap, Nebulizer
+            $coreRecoveryCandidates = $candidates
+                ->filter(fn(Service $s) => $this->isCoreRecoveryTherapy($s))
+                ->values();
+
+            if ($coreRecoveryCandidates->count() >= $topN) {
+                return $coreRecoveryCandidates;
+            }
+
+            $recoveryCandidates = $candidates
+                ->filter(fn(Service $s) => $this->isRecoverySupportTherapy($s))
+                ->values();
+
+            if ($recoveryCandidates->count() >= $topN) {
+                return $recoveryCandidates;
+            }
+        }
+
+        // Sesi terakhir sudah spa rutin (sembuh), atau fallback terapi → kecualikan
+        // pijat keluhan berulang & tindakan non-terapi (Tindik / Potong Kuku)
+        $safeCandidates = $candidates
+            ->reject(fn(Service $s) => $this->isTherapeuticComplaintMassage($s) || $this->isNonTherapyProcedure($s))
+            ->values();
+
+        return $safeCandidates->count() >= $topN ? $safeCandidates : $candidates;
+    }
+
+    private function isElectiveOneTimeProcedure(Service $service): bool
+    {
+        return str_contains(mb_strtolower($service->name), 'tindik');
+    }
+
+    private function isTherapeuticComplaintMassage(Service $service): bool
+    {
+        if ($service->category !== 'baby_kids_treatment') {
+            return false;
+        }
+
+        return str_contains(mb_strtolower($service->name), 'pijat');
+    }
+
+    private function isCoreRecoveryTherapy(Service $service): bool
+    {
+        if ($service->category !== 'baby_kids_treatment') {
+            return false;
+        }
+
+        $name = mb_strtolower($service->name);
+
+        return str_contains($name, 'uap')
+            || str_contains($name, 'nebulizer')
+            || str_contains($name, 'sinar')
+            || str_contains($name, 'infrared');
+    }
+
+    private function isRecoverySupportTherapy(Service $service): bool
+    {
+        if ($this->isCoreRecoveryTherapy($service)) {
+            return true;
+        }
+
+        if ($service->category !== 'baby_kids_treatment') {
+            return false;
+        }
+
+        return str_contains(mb_strtolower($service->name), 'tapping');
+    }
+
+    private function isNonTherapyProcedure(Service $service): bool
+    {
+        if ($service->category !== 'baby_kids_treatment') {
+            return false;
+        }
+
+        $name = mb_strtolower($service->name);
+
+        return str_contains($name, 'tindik') || str_contains($name, 'potong kuku');
     }
 
     /**
