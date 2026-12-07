@@ -265,11 +265,12 @@ class RecommendationService
      * Saring kandidat berdasarkan aturan klinis mitra (Mayesha Baby Spa):
      * - Tindakan elektif sekali pakai (seperti Tindik) tidak disarankan otomatis pada
      *   rekomendasi rutin spa/terapi selama kandidat lain masih mencukupi.
-     * - Jika sesi paling terakhir pelanggan adalah pijat keluhan/sakit (mis. Pijat Batuk Pilek,
-     *   Pijat Nafsu Makan), fokuskan rekomendasi ke terapi pemulihan (Sinar, Uap, Nebulizer).
-     * - Jika riwayat lama ada terapi keluhan namun sesi paling terakhir sudah spa rutin/sehat
-     *   (mis. Baby 0–1 Tahun), tampilkan kombinasi layanan spa & terapi pendukung (tanpa
-     *   menawarkan pijat keluhan lain atau tindakan non-terapi seperti Tindik / Potong Kuku).
+     * - Untuk layanan ibu (Mom Treatment): pasca Pijat Laktasi / Nifas, hindari
+     *   menawarkan Pijat Hamil serta pijat tubuh berulang sehingga perawatan pelengkap
+     *   (Hidroterapi, Bekam, Totok Wajah) tampil sesuai arahan mitra.
+     * - Untuk layanan anak: jika sesi terakhir adalah pijat keluhan/sakit (mis. Pijat
+     *   Batuk Pilek, Pijat Nafsu Makan), fokuskan ke terapi pemulihan (Sinar, Uap, Nebulizer).
+     *   Jika pelanggan sehat tanpa riwayat keluhan, hindari layanan anak sakit.
      */
     private function applyClinicalDomainFilter(Collection $candidates, Collection $history, int $topN): Collection
     {
@@ -280,6 +281,18 @@ class RecommendationService
         if ($withoutElective->count() >= $topN) {
             $candidates = $withoutElective;
         }
+
+        $latestReservation = $history
+            ->filter(fn(Reservation $res) => $res->service !== null)
+            ->sortByDesc(fn(Reservation $res) => sprintf(
+                '%s %s %010d',
+                $res->reservation_date ? $res->reservation_date->format('Y-m-d') : '',
+                (string) ($res->start_time ?? '00:00:00'),
+                (int) $res->id
+            ))
+            ->first();
+
+        $candidates = $this->applyMaternalClinicalFilter($candidates, $latestReservation?->service, $history, $topN);
 
         $hasTherapeuticComplaintHistory = $history->contains(
             fn(Reservation $res) => $res->service && $this->isTherapeuticComplaintMassage($res->service)
@@ -303,16 +316,6 @@ class RecommendationService
 
             return $withoutComplaintMassage->count() >= $topN ? $withoutComplaintMassage : $candidates;
         }
-
-        $latestReservation = $history
-            ->filter(fn(Reservation $res) => $res->service !== null)
-            ->sortByDesc(fn(Reservation $res) => sprintf(
-                '%s %s %010d',
-                $res->reservation_date ? $res->reservation_date->format('Y-m-d') : '',
-                (string) ($res->start_time ?? '00:00:00'),
-                (int) $res->id
-            ))
-            ->first();
 
         $isLatestTherapeuticComplaint = $latestReservation?->service
             ? $this->isTherapeuticComplaintMassage($latestReservation->service)
@@ -344,6 +347,65 @@ class RecommendationService
             ->values();
 
         return $safeCandidates->count() >= $topN ? $safeCandidates : $candidates;
+    }
+
+    /**
+     * Aturan klinis fase maternal (Mom Treatment):
+     * - Setelah Pijat Laktasi / Pijat Nifas (ibu menyusui / pascamelahirkan), tidak cocok
+     *   ditawarkan Pijat Hamil maupun pijat tubuh berulang; arahkan ke layanan pelengkap
+     *   seperti Hidroterapi, Bekam, dan Totok Wajah.
+     * - Setelah Pijat Hamil, hindari menawarkan Pijat Nifas.
+     */
+    private function applyMaternalClinicalFilter(Collection $candidates, ?Service $latestService, Collection $history, int $topN): Collection
+    {
+        $hasMomHistory = $history->contains(
+            fn(Reservation $res) => $res->service && $res->service->category === 'mom_treatment'
+        );
+
+        if (! $hasMomHistory || ! $latestService || $latestService->category !== 'mom_treatment') {
+            return $candidates;
+        }
+
+        $latestName = mb_strtolower($latestService->name);
+        $isPostpartumOrLactation = str_contains($latestName, 'laktasi') || str_contains($latestName, 'nifas');
+        $isPrenatal = str_contains($latestName, 'hamil');
+
+        $momCandidates = $candidates->filter(fn(Service $s) => $s->category === 'mom_treatment');
+
+        if ($isPostpartumOrLactation) {
+            // 1. Utamakan perawatan pelengkap non-pijat tubuh (Hidroterapi, Bekam, Totok Wajah)
+            $complementaryMom = $momCandidates->reject(function (Service $s) {
+                $n = mb_strtolower($s->name);
+                return str_contains($n, 'pijat') || str_contains($n, 'mom spa');
+            });
+
+            if ($complementaryMom->count() >= $topN) {
+                return $candidates->reject(function (Service $s) {
+                    if ($s->category !== 'mom_treatment') {
+                        return false;
+                    }
+                    $n = mb_strtolower($s->name);
+                    return str_contains($n, 'pijat') || str_contains($n, 'mom spa');
+                })->values();
+            }
+
+            // 2. Fallback minimal: kecualikan Pijat Hamil karena tidak sesuai fase pascamelahirkan
+            $withoutPrenatal = $momCandidates->reject(fn(Service $s) => str_contains(mb_strtolower($s->name), 'hamil'));
+            if ($withoutPrenatal->count() >= $topN) {
+                return $candidates->reject(
+                    fn(Service $s) => $s->category === 'mom_treatment' && str_contains(mb_strtolower($s->name), 'hamil')
+                )->values();
+            }
+        } elseif ($isPrenatal) {
+            $withoutPostpartum = $momCandidates->reject(fn(Service $s) => str_contains(mb_strtolower($s->name), 'nifas'));
+            if ($withoutPostpartum->count() >= $topN) {
+                return $candidates->reject(
+                    fn(Service $s) => $s->category === 'mom_treatment' && str_contains(mb_strtolower($s->name), 'nifas')
+                )->values();
+            }
+        }
+
+        return $candidates;
     }
 
     private function isElectiveOneTimeProcedure(Service $service): bool
