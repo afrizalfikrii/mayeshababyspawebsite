@@ -6,16 +6,28 @@ use App\Http\Resources\ServiceResource;
 use App\Models\Service;
 use App\Services\SupabaseStorageService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class ServiceController extends Controller
 {
+    public const CACHE_KEY_ACTIVE_SERVICES   = 'public_active_services_v1';
+    public const CACHE_KEY_ACTIVE_THERAPISTS = 'public_active_therapists_v1';
+
     /**
-     * List all active services (public endpoint).
+     * List all active services (public endpoint — cached on file store for fast response).
      */
     public function index(): JsonResponse
     {
-        $services = Service::active()->orderBy('name')->get();
+        try {
+            $services = Cache::store('file')->remember(
+                self::CACHE_KEY_ACTIVE_SERVICES,
+                300,
+                fn () => Service::active()->orderBy('name')->get()
+            );
+        } catch (\Throwable) {
+            $services = Service::active()->orderBy('name')->get();
+        }
 
         return response()->json([
             'success' => true,
@@ -55,7 +67,15 @@ class ServiceController extends Controller
      */
     public function therapists(): JsonResponse
     {
-        $therapists = \App\Models\Therapist::where('is_active', true)->orderBy('name')->get();
+        try {
+            $therapists = Cache::store('file')->remember(
+                self::CACHE_KEY_ACTIVE_THERAPISTS,
+                300,
+                fn () => \App\Models\Therapist::where('is_active', true)->orderBy('name')->get()
+            );
+        } catch (\Throwable) {
+            $therapists = \App\Models\Therapist::where('is_active', true)->orderBy('name')->get();
+        }
 
         return response()->json([
             'success' => true,

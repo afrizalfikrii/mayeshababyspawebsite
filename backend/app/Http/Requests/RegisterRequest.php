@@ -14,10 +14,10 @@ class RegisterRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name'         => ['required', 'string', 'max:255'],
+            'name'         => ['required', 'string', 'max:80'],
             'email'        => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
             'password'     => ['required', 'string', 'min:8', 'confirmed'],
-            'phone_number' => ['required', 'string', 'min:9', 'max:20'],
+            'phone_number' => ['required', 'string', 'min:9', 'max:20', 'regex:/^[0-9+\-\s]+$/'],
         ];
     }
 
@@ -25,7 +25,7 @@ class RegisterRequest extends FormRequest
     {
         return [
             'name.required'         => 'Nama lengkap wajib diisi.',
-            'name.max'              => 'Nama lengkap maksimal 255 karakter.',
+            'name.max'              => 'Nama lengkap maksimal 80 karakter.',
             'email.required'        => 'Alamat email wajib diisi.',
             'email.email'           => 'Format alamat email tidak valid.',
             'email.unique'          => 'Alamat email ini sudah terdaftar. Silakan gunakan email lain atau masuk ke akun Anda.',
@@ -35,6 +35,7 @@ class RegisterRequest extends FormRequest
             'phone_number.required' => 'Nomor WhatsApp / telepon wajib diisi.',
             'phone_number.min'      => 'Nomor telepon minimal 9 digit.',
             'phone_number.max'      => 'Nomor telepon maksimal 20 digit.',
+            'phone_number.regex'    => 'Format nomor WhatsApp / telepon hanya boleh berisi angka, spasi, tanda +, atau tanda hubung.',
         ];
     }
 }

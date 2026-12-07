@@ -254,6 +254,7 @@ export default function Auth() {
                   <input
                     name="name"
                     type="text"
+                    maxLength={80}
                     placeholder="Contoh: Bunda Meisya"
                     className="input-glass pl-11"
                     value={form.name}
@@ -292,6 +293,8 @@ export default function Auth() {
                   <input
                     name="phone_number"
                     type="tel"
+                    inputMode="tel"
+                    maxLength={20}
                     placeholder="0812xxxxxxxx"
                     className="input-glass pl-11 tabular-nums"
                     value={form.phone_number}

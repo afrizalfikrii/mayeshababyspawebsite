@@ -3,11 +3,13 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\ServiceController as PublicServiceController;
 use App\Http\Requests\StoreServiceRequest;
 use App\Http\Requests\UpdateServiceRequest;
 use App\Http\Resources\ServiceResource;
 use App\Models\Service;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 class ServiceController extends Controller
@@ -45,6 +47,10 @@ class ServiceController extends Controller
     {
         try {
             $service = Service::create($request->validated());
+            try {
+                Cache::store('file')->forget(PublicServiceController::CACHE_KEY_ACTIVE_SERVICES);
+            } catch (\Throwable) {
+            }
 
             return response()->json([
                 'success' => true,
@@ -69,6 +75,10 @@ class ServiceController extends Controller
     {
         try {
             $service->update($request->validated());
+            try {
+                Cache::store('file')->forget(PublicServiceController::CACHE_KEY_ACTIVE_SERVICES);
+            } catch (\Throwable) {
+            }
 
             return response()->json([
                 'success' => true,
@@ -106,6 +116,10 @@ class ServiceController extends Controller
             }
 
             $service->delete();
+            try {
+                Cache::store('file')->forget(PublicServiceController::CACHE_KEY_ACTIVE_SERVICES);
+            } catch (\Throwable) {
+            }
 
             return response()->json([
                 'success' => true,

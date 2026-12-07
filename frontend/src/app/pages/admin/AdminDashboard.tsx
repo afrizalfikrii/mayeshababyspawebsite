@@ -728,12 +728,12 @@ export default function AdminDashboard() {
       toast.error("Nama, deskripsi, durasi, dan harga layanan wajib diisi.");
       return;
     }
-    if (!Number.isInteger(durationMinutes) || durationMinutes < 1) {
-      toast.error("Durasi layanan minimal 1 menit.");
+    if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 480) {
+      toast.error("Durasi layanan harus antara 1 hingga 480 menit.");
       return;
     }
-    if (Number.isNaN(price) || price < 0) {
-      toast.error("Harga layanan tidak valid.");
+    if (Number.isNaN(price) || price < 0 || price > 99999999) {
+      toast.error("Harga layanan harus antara Rp 0 hingga Rp 99.999.999.");
       return;
     }
     if (Number.isNaN(ageMinMonths) || !Number.isInteger(ageMinMonths) || ageMinMonths < 0) {
@@ -1236,15 +1236,22 @@ export default function AdminDashboard() {
                             <td className="py-4 px-3 whitespace-nowrap">
                               <span className="font-mono font-bold text-[#3A2622] text-xs xl:text-sm whitespace-nowrap tabular-nums">{r.booking_code}</span>
                             </td>
-                            <td className="py-4 px-3 min-w-[155px]">
-                              <p className="font-semibold text-[#3A2622] text-sm flex items-center gap-2">
-                                {r.user?.name}
-                              </p>
-                              {r.baby_name && (
-                                <p className="text-xs text-[#BE346E] font-medium mt-0.5">
-                                  Anak: <span className="font-semibold">{r.baby_name}</span> ({r.baby_age} Bln)
+                            <td className="py-4 px-3 min-w-[160px] max-w-[230px]">
+                              <div className="max-w-[215px] min-w-0">
+                                <p
+                                  className="font-semibold text-[#3A2622] text-sm break-words [overflow-wrap:anywhere]"
+                                  title={r.user?.name}
+                                >
+                                  {r.user?.name}
                                 </p>
-                              )}
+                                {r.baby_name && (
+                                  <p
+                                    className="text-xs text-[#BE346E] font-medium mt-0.5 break-words [overflow-wrap:anywhere]"
+                                    title={r.baby_name}
+                                  >
+                                    Anak: <span className="font-semibold">{r.baby_name}</span> ({r.baby_age} Bln)
+                                  </p>
+                                )}
                               {r.user?.phone_number ? (
                                 <a
                                   href={getWaLinkFromPhone(
@@ -1265,11 +1272,14 @@ export default function AdminDashboard() {
                                 <p className="text-xs text-[#6E5D58] font-mono mt-0.5">-</p>
                               )}
                               {r.delivery_address ? (
-                                <div className="mt-2 bg-[#F9EBEF]/90 p-2 rounded-xl border border-[#E8DFD8] max-w-xs">
+                                <div className="mt-2 bg-[#F9EBEF]/90 p-2 rounded-xl border border-[#E8DFD8] max-w-[215px] overflow-hidden">
                                   <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#BE346E] uppercase tracking-wider">
-                                    <MapPin size={11} className="text-[#BE346E]" /> Home Care
+                                    <MapPin size={11} className="text-[#BE346E] shrink-0" /> Home Care
                                   </span>
-                                  <p className="text-xs text-[#3A2622] leading-snug mt-0.5 break-words line-clamp-2">
+                                  <p
+                                    className="text-xs text-[#3A2622] leading-snug mt-0.5 break-words [overflow-wrap:anywhere] line-clamp-2"
+                                    title={r.delivery_address}
+                                  >
                                     {r.delivery_address.replace(/\n? Titik GPS: https:\/\/maps\.google\.com\/\?q=[-0-9.,]+/g, "").trim() || "Titik GPS Terlampir"}
                                   </p>
                                   {r.delivery_address.match(/https:\/\/maps\.google\.com\/\?q=[-0-9.,]+/g)?.map((link, idx) => (
@@ -1289,14 +1299,25 @@ export default function AdminDashboard() {
                                   Studio Mayesha
                                 </span>
                               )}
+                              </div>
                             </td>
                             <td className="py-4 px-3 min-w-[125px] max-w-[180px]">
-                              <p className="font-medium text-[#3A2622] text-sm leading-snug">{r.service?.name}</p>
-                              <p className="text-xs text-[#6E5D58]">{r.service?.duration_minutes} Menit</p>
+                              <div className="max-w-[170px] min-w-0">
+                                <p className="font-medium text-[#3A2622] text-sm leading-snug break-words [overflow-wrap:anywhere]">
+                                  {r.service?.name}
+                                </p>
+                                <p className="text-xs text-[#6E5D58] whitespace-nowrap">{r.service?.duration_minutes} Menit</p>
+                              </div>
                             </td>
-                            <td className="py-4 px-3 whitespace-nowrap">
-                              <p className="font-semibold text-[#3A2622] text-sm">{r.therapist?.name ?? 'Otomatis'}</p>
-                              <p className="text-[10px] text-[#6E5D58] font-bold uppercase tracking-wider mt-0.5">Staff Mayesha</p>
+                            <td className="py-4 px-3 max-w-[150px]">
+                              <div className="max-w-[140px] min-w-0">
+                                <p className="font-semibold text-[#3A2622] text-sm break-words [overflow-wrap:anywhere]">
+                                  {r.therapist?.name ?? "Otomatis"}
+                                </p>
+                                <p className="text-[10px] text-[#6E5D58] font-bold uppercase tracking-wider mt-0.5 whitespace-nowrap">
+                                  Staff Mayesha
+                                </p>
+                              </div>
                             </td>
                             <td className="py-4 px-3 whitespace-nowrap">
                               <p className="font-medium text-[#3A2622] text-sm whitespace-nowrap">
@@ -1518,8 +1539,12 @@ export default function AdminDashboard() {
                       </thead>
                       <tbody className="divide-y divide-[#E8DFD8]">
                         {filteredServices.map((s) => (
-                          <tr key={s.id} className="hover:bg-[#FAF7F2] transition-colors">
-                            <td className="py-4 px-6 font-semibold text-[#3A2622] text-sm">{s.name}</td>
+                          <tr key={s.id} className="hover:bg-[#FAF7F2] transition-colors align-top">
+                            <td className="py-4 px-6 font-semibold text-[#3A2622] text-sm max-w-[220px]">
+                              <div className="max-w-[200px] break-words [overflow-wrap:anywhere]" title={s.name}>
+                                {s.name}
+                              </div>
+                            </td>
                             <td className="py-4 px-6">
                               <div className="flex flex-col items-start gap-1">
                                 {getClassificationBadge(getServiceClassification(s))}
@@ -1528,12 +1553,21 @@ export default function AdminDashboard() {
                                 </span>
                               </div>
                             </td>
-                            <td className="py-4 px-6 text-[#6E5D58] text-xs max-w-xs truncate">{s.description}</td>
-                            <td className="py-4 px-6 text-[#3A2622] text-sm font-medium">{s.duration_minutes} Menit</td>
-                            <td className="py-4 px-6 font-bold text-[#3A2622] text-sm">
+                            <td className="py-4 px-6 text-[#6E5D58] text-xs max-w-[280px]">
+                              <div
+                                className="max-w-[260px] line-clamp-2 break-words [overflow-wrap:anywhere] leading-relaxed"
+                                title={s.description}
+                              >
+                                {s.description}
+                              </div>
+                            </td>
+                            <td className="py-4 px-6 text-[#3A2622] text-sm font-medium whitespace-nowrap tabular-nums">
+                              {s.duration_minutes} Menit
+                            </td>
+                            <td className="py-4 px-6 font-bold text-[#3A2622] text-sm whitespace-nowrap tabular-nums">
                               Rp {s.price.toLocaleString("id-ID")}
                             </td>
-                            <td className="py-4 px-6">
+                            <td className="py-4 px-6 whitespace-nowrap">
                               <span
                                 className={`text-xs px-2 py-0.5 rounded-full font-semibold border ${s.is_active
                                   ? "bg-emerald-50 text-emerald-600 border-emerald-100"
@@ -1614,11 +1648,15 @@ export default function AdminDashboard() {
                       <tbody className="divide-y divide-[#E8DFD8]">
                         {filteredTherapists.map((t) => (
                           <tr key={t.id} className="hover:bg-[#FAF7F2] transition-colors">
-                            <td className="py-4 px-6 font-semibold text-[#3A2622] text-sm flex items-center gap-3">
-                              <div className="w-8 h-8 rounded-full bg-[#F9EBEF] text-[#BE346E] flex items-center justify-center font-bold text-xs uppercase">
-                                {t.name.split(" ").slice(-1)[0].substring(0, 2)}
+                            <td className="py-4 px-6 font-semibold text-[#3A2622] text-sm max-w-[280px]">
+                              <div className="flex items-center gap-3 max-w-[260px] min-w-0">
+                                <div className="w-8 h-8 rounded-full bg-[#F9EBEF] text-[#BE346E] flex items-center justify-center font-bold text-xs uppercase shrink-0">
+                                  {t.name.split(" ").slice(-1)[0].substring(0, 2)}
+                                </div>
+                                <span className="break-words [overflow-wrap:anywhere] min-w-0" title={t.name}>
+                                  {t.name}
+                                </span>
                               </div>
-                              {t.name}
                             </td>
                             <td className="py-4 px-6 text-[#6E5D58] text-xs font-semibold uppercase tracking-wider">Terapis Baby Spa</td>
                             <td className="py-4 px-6">
@@ -1775,7 +1813,7 @@ export default function AdminDashboard() {
                         <option value="all">Semua Layanan ({services.length} Layanan)</option>
                         {services.map((s) => (
                           <option key={s.id} value={String(s.id)}>
-                            [{getServiceClassification(s)}] {s.name} — Rp {Number(s.price).toLocaleString("id-ID")}
+                            [{getServiceClassification(s)}] {s.name.length > 48 ? `${s.name.slice(0, 48)}...` : s.name} — Rp {Number(s.price).toLocaleString("id-ID")}
                           </option>
                         ))}
                       </select>
@@ -2155,18 +2193,22 @@ export default function AdminDashboard() {
                       <tbody className="divide-y divide-[#E8DFD8]">
                         {(showAllTopServices ? getRankedServicesData() : getRankedServicesData().slice(0, 10)).map((item) => (
                           <tr key={item.name} className="hover:bg-[#F7F3EE]">
-                            <td className="py-2.5 px-4 font-extrabold text-[#3A2622]">#{item.rank}</td>
-                            <td className="py-2.5 px-4 font-semibold text-[#3A2622]">{item.name}</td>
-                            <td className="py-2.5 px-4">{getClassificationBadge(item.classification)}</td>
-                            <td className="py-2.5 px-4 text-right text-[#6E5D58]">
+                            <td className="py-2.5 px-4 font-extrabold text-[#3A2622] whitespace-nowrap">#{item.rank}</td>
+                            <td className="py-2.5 px-4 font-semibold text-[#3A2622] max-w-[220px]">
+                              <div className="max-w-[210px] break-words [overflow-wrap:anywhere]" title={item.name}>
+                                {item.name}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-4 whitespace-nowrap">{getClassificationBadge(item.classification)}</td>
+                            <td className="py-2.5 px-4 text-right text-[#6E5D58] whitespace-nowrap tabular-nums">
                               Rp {item.unitPrice.toLocaleString("id-ID")}
                             </td>
-                            <td className="py-2.5 px-4 text-center">
+                            <td className="py-2.5 px-4 text-center whitespace-nowrap">
                               <span className="inline-block px-2.5 py-0.5 rounded-full font-extrabold bg-[#F9EBEF] text-[#BE346E] border border-[#E8DFD8]">
                                 {item.count} Sesi
                               </span>
                             </td>
-                            <td className="py-2.5 px-4 text-right font-bold text-[#3A2622]">
+                            <td className="py-2.5 px-4 text-right font-bold text-[#3A2622] whitespace-nowrap tabular-nums">
                               Rp {item.revenue.toLocaleString("id-ID")}
                             </td>
                           </tr>
@@ -2243,17 +2285,21 @@ export default function AdminDashboard() {
                               <td className="py-3.5 px-4 text-center font-bold text-[#6E5D58] text-xs">
                                 {idx + 1}
                               </td>
-                              <td className="py-3.5 px-4">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="font-mono text-[11px] font-bold bg-[#F4EFE8] text-[#3A2622] px-1.5 py-0.5 rounded">
-                                    #{r.user?.id ?? "-"}
-                                  </span>
-                                  <span className="font-bold text-[#3A2622]">{r.user?.name ?? "Pelanggan"}</span>
+                              <td className="py-3.5 px-4 max-w-[240px]">
+                                <div className="max-w-[225px] min-w-0">
+                                  <div className="flex items-start gap-1.5 min-w-0">
+                                    <span className="font-mono text-[11px] font-bold bg-[#F4EFE8] text-[#3A2622] px-1.5 py-0.5 rounded shrink-0">
+                                      #{r.user?.id ?? "-"}
+                                    </span>
+                                    <span className="font-bold text-[#3A2622] break-words [overflow-wrap:anywhere] min-w-0">
+                                      {r.user?.name ?? "Pelanggan"}
+                                    </span>
+                                  </div>
+                                  <p className="text-xs text-[#BE346E] font-medium mt-0.5 break-words [overflow-wrap:anywhere]">
+                                    Kode: <span className="font-mono font-bold">{r.booking_code}</span> • Anak:{" "}
+                                    <span className="font-semibold">{r.baby_name}</span> ({r.baby_age} Bln)
+                                  </p>
                                 </div>
-                                <p className="text-xs text-[#BE346E] font-medium mt-0.5">
-                                  Kode: <span className="font-mono font-bold">{r.booking_code}</span> • Anak:{" "}
-                                  <span className="font-semibold">{r.baby_name}</span> ({r.baby_age} Bln)
-                                </p>
                               </td>
                               <td className="py-3.5 px-4">
                                 <p className="font-semibold text-[#3A2622] text-xs">
@@ -2268,15 +2314,19 @@ export default function AdminDashboard() {
                                   {(r.start_time ?? "").slice(0, 5)} – {(r.end_time ?? "").slice(0, 5)} WIB
                                 </p>
                               </td>
-                              <td className="py-3.5 px-4 font-semibold text-[#3A2622] text-xs">
-                                {r.service?.name ?? "-"}
+                              <td className="py-3.5 px-4 font-semibold text-[#3A2622] text-xs max-w-[180px]">
+                                <div className="max-w-[170px] break-words [overflow-wrap:anywhere]">
+                                  {r.service?.name ?? "-"}
+                                </div>
                               </td>
-                              <td className="py-3.5 px-4">{getClassificationBadge(cls)}</td>
-                              <td className="py-3.5 px-4">
-                                <p className="text-xs font-medium text-[#3A2622] mb-1">
-                                  {r.therapist?.name ?? "Otomatis"}
-                                </p>
-                                {getStatusBadge(r.status)}
+                              <td className="py-3.5 px-4 whitespace-nowrap">{getClassificationBadge(cls)}</td>
+                              <td className="py-3.5 px-4 max-w-[160px]">
+                                <div className="max-w-[145px] min-w-0">
+                                  <p className="text-xs font-medium text-[#3A2622] mb-1 break-words [overflow-wrap:anywhere]">
+                                    {r.therapist?.name ?? "Otomatis"}
+                                  </p>
+                                  {getStatusBadge(r.status)}
+                                </div>
                               </td>
                               <td className="py-3.5 px-4 text-right">
                                 {isPaidReservation(r) ? (
@@ -2331,7 +2381,7 @@ export default function AdminDashboard() {
                 initial={{ opacity: 0, scale: 0.95, y: 15 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.95, y: 15 }}
-                className="glass-panel w-full max-w-lg p-6 relative z-10 border border-[#E8DFD8] shadow-xl flex flex-col gap-6"
+                className="glass-panel w-full max-w-lg max-h-[90vh] overflow-y-auto overflow-x-hidden p-6 relative z-10 border border-[#E8DFD8] shadow-xl flex flex-col gap-6"
               >
                 <div className="flex items-center justify-between">
                   <h3 className="text-xl font-bold text-[#3A2622]">Bukti Pembayaran QRIS</h3>
@@ -2353,10 +2403,10 @@ export default function AdminDashboard() {
                     <p className="text-xs text-[#6E5D58] uppercase font-bold tracking-wider">Total Pembayaran</p>
                     <p className="font-bold text-[#BE346E]">Rp {selectedProof.total_price.toLocaleString("id-ID")}</p>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-xs text-[#6E5D58] uppercase font-bold tracking-wider">Pelanggan</p>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      <p className="font-semibold text-[#3A2622]">{selectedProof.user?.name}</p>
+                    <div className="flex flex-wrap items-center gap-2 mt-0.5 min-w-0">
+                      <p className="font-semibold text-[#3A2622] break-words [overflow-wrap:anywhere]">{selectedProof.user?.name}</p>
                       {selectedProof.user?.phone_number && (
                         <a
                           href={getWaLinkFromPhone(
@@ -2365,7 +2415,7 @@ export default function AdminDashboard() {
                           )}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#25D366]/15 text-[#128C7E] hover:bg-[#25D366]/25 border border-[#25D366]/30 transition-colors"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#25D366]/15 text-[#128C7E] hover:bg-[#25D366]/25 border border-[#25D366]/30 transition-colors shrink-0"
                           title="Chat WhatsApp Pelanggan"
                         >
                           <MessageCircle size={11} className="text-[#25D366]" />
@@ -2377,23 +2427,23 @@ export default function AdminDashboard() {
                       <p className="text-xs text-[#6E5D58] font-mono mt-0.5">{selectedProof.user.phone_number}</p>
                     )}
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-xs text-[#6E5D58] uppercase font-bold tracking-wider">Layanan</p>
-                    <p className="font-medium text-[#3A2622]">{selectedProof.service?.name}</p>
+                    <p className="font-medium text-[#3A2622] break-words [overflow-wrap:anywhere]">{selectedProof.service?.name}</p>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-xs text-[#6E5D58] uppercase font-bold tracking-wider">Bayi Gemes</p>
-                    <p className="font-semibold text-[#3A2622]">{selectedProof.baby_name} ({selectedProof.baby_age} Bulan)</p>
+                    <p className="font-semibold text-[#3A2622] break-words [overflow-wrap:anywhere]">{selectedProof.baby_name} ({selectedProof.baby_age} Bulan)</p>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-xs text-[#6E5D58] uppercase font-bold tracking-wider">Catatan Khusus</p>
-                    <p className="font-medium text-[#3A2622] text-xs italic">{selectedProof.notes ?? "Tidak ada catatan."}</p>
+                    <p className="font-medium text-[#3A2622] text-xs italic break-words [overflow-wrap:anywhere]">{selectedProof.notes ?? "Tidak ada catatan."}</p>
                   </div>
                   {selectedProof.delivery_address && (
-                    <div className="col-span-2">
+                    <div className="col-span-2 min-w-0">
                       <p className="text-xs text-[#6E5D58] uppercase font-bold tracking-wider">Alamat Kunjungan (Home Care)</p>
-                      <div className="text-xs text-[#3A2622] bg-white p-2.5 rounded-lg border border-[#E8DFD8] mt-1 space-y-1.5">
-                        <p>{selectedProof.delivery_address.replace(/\n? Titik GPS: https:\/\/maps\.google\.com\/\?q=[-0-9.,]+/g, "").trim() || "Titik GPS telah disematkan."}</p>
+                      <div className="text-xs text-[#3A2622] bg-white p-2.5 rounded-lg border border-[#E8DFD8] mt-1 space-y-1.5 min-w-0 overflow-hidden break-words [overflow-wrap:anywhere]">
+                        <p className="break-words [overflow-wrap:anywhere]">{selectedProof.delivery_address.replace(/\n? Titik GPS: https:\/\/maps\.google\.com\/\?q=[-0-9.,]+/g, "").trim() || "Titik GPS telah disematkan."}</p>
                         {selectedProof.delivery_address.match(/https:\/\/maps\.google\.com\/\?q=[-0-9.,]+/g)?.map((link, idx) => (
                           <a
                             key={idx}
@@ -2410,39 +2460,61 @@ export default function AdminDashboard() {
                   )}
                 </div>
 
-                {/* Proof Image */}
-                <div
-                  onClick={() => {
-                    if (selectedProof.payment_proof_url && !proofImgError) {
-                      setZoomedProofImage(getStorageUrl(selectedProof.payment_proof_url));
-                      setZoomScale(1);
-                    }
-                  }}
-                  className={`w-full aspect-video bg-[#F4EFE8] rounded-xl overflow-hidden border border-[#E8DFD8] relative flex items-center justify-center ${selectedProof.payment_proof_url && !proofImgError ? "cursor-zoom-in group" : ""
-                    }`}
-                  title={selectedProof.payment_proof_url && !proofImgError ? "Klik untuk melihat gambar ukuran penuh" : undefined}
-                >
-                  {selectedProof.payment_proof_url && !proofImgError ? (
-                    <>
-                      <img
-                        src={getStorageUrl(selectedProof.payment_proof_url)}
-                        alt="Bukti Transfer QRIS"
-                        className="w-full h-full object-contain transition-transform group-hover:scale-[1.02]"
-                        onError={() => setProofImgError(true)}
-                      />
-                      <div className="absolute inset-0 bg-[#3A2622]/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 text-white font-semibold text-xs backdrop-blur-[1px]">
-                        <ZoomIn size={18} />
-                        <span>Klik untuk perbesar layar penuh</span>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="text-[#6E5D58] flex flex-col items-center gap-2 p-4 text-center">
-                      <FileImage size={40} className="text-[#D7C9BE]" />
-                      <p className="text-xs font-semibold text-[#6E5D58]">Gambar bukti transfer tidak dapat dimuat</p>
-                      <p className="text-[11px] text-[#6E5D58]">File pada server sementara mungkin telah terhapus saat redeploy.</p>
+                {/* Proof Image or PDF */}
+                {selectedProof.payment_proof_url && /\.pdf($|\?)/i.test(selectedProof.payment_proof_url) ? (
+                  <div className="w-full bg-[#F4EFE8] rounded-xl border border-[#E8DFD8] p-6 flex flex-col items-center justify-center gap-3 text-center">
+                    <div className="w-12 h-12 rounded-2xl bg-[#F9EBEF] text-[#BE346E] flex items-center justify-center">
+                      <FileText size={28} />
                     </div>
-                  )}
-                </div>
+                    <div>
+                      <p className="text-sm font-bold text-[#3A2622]">Dokumen Bukti Transfer (PDF)</p>
+                      <p className="text-xs text-[#6E5D58] mt-0.5">
+                        Pelanggan mengunggah bukti pembayaran dalam format PDF.
+                      </p>
+                    </div>
+                    <a
+                      href={getStorageUrl(selectedProof.payment_proof_url)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-secondary !min-h-[38px] !px-4 text-xs inline-flex items-center gap-1.5"
+                    >
+                      <ExternalLink size={14} /> Buka Dokumen PDF
+                    </a>
+                  </div>
+                ) : (
+                  <div
+                    onClick={() => {
+                      if (selectedProof.payment_proof_url && !proofImgError) {
+                        setZoomedProofImage(getStorageUrl(selectedProof.payment_proof_url));
+                        setZoomScale(1);
+                      }
+                    }}
+                    className={`w-full aspect-video bg-[#F4EFE8] rounded-xl overflow-hidden border border-[#E8DFD8] relative flex items-center justify-center ${selectedProof.payment_proof_url && !proofImgError ? "cursor-zoom-in group" : ""
+                      }`}
+                    title={selectedProof.payment_proof_url && !proofImgError ? "Klik untuk melihat gambar ukuran penuh" : undefined}
+                  >
+                    {selectedProof.payment_proof_url && !proofImgError ? (
+                      <>
+                        <img
+                          src={getStorageUrl(selectedProof.payment_proof_url)}
+                          alt="Bukti Transfer QRIS"
+                          className="w-full h-full object-contain transition-transform group-hover:scale-[1.02]"
+                          onError={() => setProofImgError(true)}
+                        />
+                        <div className="absolute inset-0 bg-[#3A2622]/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 text-white font-semibold text-xs backdrop-blur-[1px]">
+                          <ZoomIn size={18} />
+                          <span>Klik untuk perbesar layar penuh</span>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="text-[#6E5D58] flex flex-col items-center gap-2 p-4 text-center">
+                        <FileImage size={40} className="text-[#D7C9BE]" />
+                        <p className="text-xs font-semibold text-[#6E5D58]">Gambar bukti transfer tidak dapat dimuat</p>
+                        <p className="text-[11px] text-[#6E5D58]">File pada server sementara mungkin telah terhapus saat redeploy.</p>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Action Buttons */}
                 <div className="flex gap-3 justify-end mt-2">
@@ -2574,7 +2646,7 @@ export default function AdminDashboard() {
                   initial={{ opacity: 0, scale: 0.95, y: 15 }}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   exit={{ opacity: 0, scale: 0.95, y: 15 }}
-                  className="glass-panel w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 relative z-10 border border-[#E8DFD8] shadow-xl flex flex-col gap-5"
+                  className="glass-panel w-full max-w-lg max-h-[90vh] overflow-y-auto overflow-x-hidden p-6 relative z-10 border border-[#E8DFD8] shadow-xl flex flex-col gap-5"
                 >
                   <div className="flex items-center justify-between">
                     <h3 className="text-xl font-bold text-[#3A2622]">
@@ -2591,24 +2663,32 @@ export default function AdminDashboard() {
 
                   <form onSubmit={handleSaveService} className="flex flex-col gap-4">
                     <div>
-                      <label className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">Nama Layanan</label>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="text-xs font-bold text-[#6E5D58] uppercase block">Nama Layanan</label>
+                        <span className="text-[11px] text-[#6E5D58] tabular-nums">{form.name.length}/100</span>
+                      </div>
                       <input
                         type="text"
+                        maxLength={100}
                         placeholder="Contoh: Baby Massage Classic"
                         className="input-glass w-full"
                         value={form.name}
-                        onChange={(e) => updateServiceForm({ name: e.target.value })}
+                        onChange={(e) => updateServiceForm({ name: e.target.value.slice(0, 100) })}
                         required
                       />
                     </div>
 
                     <div>
-                      <label className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">Deskripsi Layanan</label>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="text-xs font-bold text-[#6E5D58] uppercase block">Deskripsi Layanan</label>
+                        <span className="text-[11px] text-[#6E5D58] tabular-nums">{form.description.length}/600</span>
+                      </div>
                       <textarea
+                        maxLength={600}
                         placeholder="Jelaskan detail treatment spa..."
                         className="input-glass w-full h-22 resize-none py-2.5"
                         value={form.description}
-                        onChange={(e) => updateServiceForm({ description: e.target.value })}
+                        onChange={(e) => updateServiceForm({ description: e.target.value.slice(0, 600) })}
                         required
                       />
                     </div>
@@ -2692,11 +2772,12 @@ export default function AdminDashboard() {
                           <input
                             type="text"
                             inputMode="numeric"
+                            maxLength={4}
                             placeholder="0"
                             className="input-glass w-full"
                             value={form.age_min_months}
                             onChange={(e) =>
-                              updateServiceForm({ age_min_months: e.target.value.replace(/\D/g, "") })
+                              updateServiceForm({ age_min_months: e.target.value.replace(/\D/g, "").slice(0, 4) })
                             }
                             required
                           />
@@ -2708,11 +2789,12 @@ export default function AdminDashboard() {
                           <input
                             type="text"
                             inputMode="numeric"
+                            maxLength={4}
                             placeholder={form.category === "mom_treatment" ? "Kosong = Dewasa" : "Maks. 60"}
                             className="input-glass w-full"
                             value={form.age_max_months}
                             onChange={(e) =>
-                              updateServiceForm({ age_max_months: e.target.value.replace(/\D/g, "") })
+                              updateServiceForm({ age_max_months: e.target.value.replace(/\D/g, "").slice(0, 4) })
                             }
                           />
                         </div>
@@ -2738,11 +2820,12 @@ export default function AdminDashboard() {
                         <input
                           type="text"
                           inputMode="numeric"
+                          maxLength={3}
                           placeholder="Contoh: 45"
                           className="input-glass w-full"
                           value={form.duration_minutes}
                           onChange={(e) =>
-                            updateServiceForm({ duration_minutes: e.target.value.replace(/\D/g, "") })
+                            updateServiceForm({ duration_minutes: e.target.value.replace(/\D/g, "").slice(0, 3) })
                           }
                           required
                         />
@@ -2752,16 +2835,17 @@ export default function AdminDashboard() {
                         <input
                           type="text"
                           inputMode="numeric"
+                          maxLength={8}
                           placeholder="Contoh: 50000"
                           className="input-glass w-full"
                           value={form.price}
                           onChange={(e) =>
-                            updateServiceForm({ price: e.target.value.replace(/\D/g, "") })
+                            updateServiceForm({ price: e.target.value.replace(/\D/g, "").slice(0, 8) })
                           }
                           required
                         />
                         {form.price !== "" && (
-                          <p className="text-[11px] font-semibold text-[#6E5D58] mt-1">
+                          <p className="text-[11px] font-semibold text-[#6E5D58] mt-1 tabular-nums truncate">
                             Rp {Number(form.price).toLocaleString("id-ID")}
                           </p>
                         )}
@@ -2820,7 +2904,7 @@ export default function AdminDashboard() {
                 initial={{ opacity: 0, scale: 0.95, y: 15 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.95, y: 15 }}
-                className="glass-panel w-full max-w-md p-6 relative z-10 border border-[#E8DFD8] shadow-xl flex flex-col gap-6"
+                className="glass-panel w-full max-w-md max-h-[90vh] overflow-y-auto overflow-x-hidden p-6 relative z-10 border border-[#E8DFD8] shadow-xl flex flex-col gap-6"
               >
                 <div className="flex items-center justify-between">
                   <h3 className="text-xl font-bold text-[#3A2622]">
@@ -2836,16 +2920,20 @@ export default function AdminDashboard() {
 
                 <form onSubmit={handleSaveTherapist} className="flex flex-col gap-4">
                   <div>
-                    <label className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">Nama Lengkap Terapis</label>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="text-xs font-bold text-[#6E5D58] uppercase block">Nama Lengkap Terapis</label>
+                      <span className="text-[11px] text-[#6E5D58] tabular-nums">{(therapistModal.data?.name ?? "").length}/80</span>
+                    </div>
                     <input
                       type="text"
+                      maxLength={80}
                       placeholder="Contoh: Terapis Susi"
                       className="input-glass w-full"
                       value={therapistModal.data?.name ?? ""}
                       onChange={(e) =>
                         setTherapistModal((prev) => ({
                           ...prev,
-                          data: { ...prev.data, name: e.target.value },
+                          data: { ...prev.data, name: e.target.value.slice(0, 80) },
                         }))
                       }
                       required
@@ -2906,7 +2994,7 @@ export default function AdminDashboard() {
                 initial={{ opacity: 0, scale: 0.95, y: 15 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.95, y: 15 }}
-                className="glass-panel w-full max-w-md p-6 relative z-10 border border-[#E8DFD8] shadow-xl flex flex-col gap-5"
+                className="glass-panel w-full max-w-md max-h-[90vh] overflow-y-auto overflow-x-hidden p-6 relative z-10 border border-[#E8DFD8] shadow-xl flex flex-col gap-5"
               >
                 <div className="flex items-center justify-between">
                   <div>
@@ -2922,15 +3010,17 @@ export default function AdminDashboard() {
                 </div>
 
                 {/* Summary target booking */}
-                <div className="bg-amber-50/70 p-3.5 rounded-xl border border-amber-200/60 text-xs flex flex-col gap-1.5">
-                  <div className="flex justify-between">
-                    <span className="text-amber-800 font-bold">Kode Booking:</span>
+                <div className="bg-amber-50/70 p-3.5 rounded-xl border border-amber-200/60 text-xs flex flex-col gap-1.5 min-w-0 overflow-hidden">
+                  <div className="flex justify-between gap-3">
+                    <span className="text-amber-800 font-bold shrink-0">Kode Booking:</span>
                     <span className="font-mono font-bold text-amber-900">{rescheduleModal.reservation.booking_code}</span>
                   </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-amber-800 font-bold">Pelanggan:</span>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[#3A2622] font-semibold">{rescheduleModal.reservation.user?.name}</span>
+                  <div className="flex justify-between items-start gap-3">
+                    <span className="text-amber-800 font-bold shrink-0">Pelanggan:</span>
+                    <div className="flex flex-wrap items-center justify-end gap-2 min-w-0 text-right">
+                      <span className="text-[#3A2622] font-semibold break-words [overflow-wrap:anywhere]">
+                        {rescheduleModal.reservation.user?.name}
+                      </span>
                       {rescheduleModal.reservation.user?.phone_number && (
                         <a
                           href={getWaLinkFromPhone(
@@ -2939,7 +3029,7 @@ export default function AdminDashboard() {
                           )}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#25D366]/15 text-[#128C7E] hover:bg-[#25D366]/25 border border-[#25D366]/30 transition-colors"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#25D366]/15 text-[#128C7E] hover:bg-[#25D366]/25 border border-[#25D366]/30 transition-colors shrink-0"
                           title="Chat WhatsApp Pelanggan"
                         >
                           <MessageCircle size={10} className="text-[#25D366]" />
@@ -2948,9 +3038,11 @@ export default function AdminDashboard() {
                       )}
                     </div>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-amber-800 font-bold">Layanan:</span>
-                    <span className="text-[#3A2622] font-semibold">{rescheduleModal.reservation.service?.name}</span>
+                  <div className="flex justify-between items-start gap-3">
+                    <span className="text-amber-800 font-bold shrink-0">Layanan:</span>
+                    <span className="text-[#3A2622] font-semibold text-right min-w-0 break-words [overflow-wrap:anywhere]">
+                      {rescheduleModal.reservation.service?.name}
+                    </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-amber-800 font-bold">Jadwal Lama:</span>
@@ -2998,13 +3090,19 @@ export default function AdminDashboard() {
                   </div>
 
                   <div>
-                    <label className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">Alasan / Catatan Reschedule (Opsional)</label>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="text-xs font-bold text-[#6E5D58] uppercase block">
+                        Alasan / Catatan Reschedule (Opsional)
+                      </label>
+                      <span className="text-[11px] text-[#6E5D58] tabular-nums">{rescheduleModal.notes.length}/500</span>
+                    </div>
                     <textarea
                       rows={2}
+                      maxLength={500}
                       placeholder="Misal: Permintaan pelanggan via WA karena bayi demam..."
                       className="input-glass w-full resize-none py-2"
                       value={rescheduleModal.notes}
-                      onChange={(e) => setRescheduleModal({ ...rescheduleModal, notes: e.target.value })}
+                      onChange={(e) => setRescheduleModal({ ...rescheduleModal, notes: e.target.value.slice(0, 500) })}
                     />
                   </div>
 
@@ -3108,17 +3206,23 @@ export default function AdminDashboard() {
                     })}{" "}
                     ({(r.start_time ?? "").slice(0, 5)})
                   </td>
-                  <td className="p-1.5 border border-[#D7C9BE] font-semibold">
+                  <td className="p-1.5 border border-[#D7C9BE] font-semibold max-w-[120px] break-words [overflow-wrap:anywhere]">
                     #{r.user?.id ?? "-"} {r.user?.name ?? "-"} ({r.booking_code})
                   </td>
-                  <td className="p-1.5 border border-[#D7C9BE]">
+                  <td className="p-1.5 border border-[#D7C9BE] max-w-[110px] break-words [overflow-wrap:anywhere]">
                     {r.baby_name} ({r.baby_age} Bln)
                   </td>
                   <td className="p-1.5 border border-[#D7C9BE] font-bold">{cls}</td>
-                  <td className="p-1.5 border border-[#D7C9BE] font-semibold">{r.service?.name}</td>
-                  <td className="p-1.5 border border-[#D7C9BE]">{r.therapist?.name ?? "Otomatis"}</td>
-                  <td className="p-1.5 border border-[#D7C9BE] font-mono">{phone}</td>
-                  <td className="p-1.5 border border-[#D7C9BE] max-w-[110px] truncate">{r.notes ?? "-"}</td>
+                  <td className="p-1.5 border border-[#D7C9BE] font-semibold max-w-[110px] break-words [overflow-wrap:anywhere]">
+                    {r.service?.name}
+                  </td>
+                  <td className="p-1.5 border border-[#D7C9BE] max-w-[90px] break-words [overflow-wrap:anywhere]">
+                    {r.therapist?.name ?? "Otomatis"}
+                  </td>
+                  <td className="p-1.5 border border-[#D7C9BE] font-mono break-all">{phone}</td>
+                  <td className="p-1.5 border border-[#D7C9BE] max-w-[110px] break-words [overflow-wrap:anywhere]">
+                    {r.notes ?? "-"}
+                  </td>
                   <td className="p-1.5 border border-[#D7C9BE] font-bold text-right">
                     Rp {Number(r.total_price).toLocaleString("id-ID")}
                   </td>

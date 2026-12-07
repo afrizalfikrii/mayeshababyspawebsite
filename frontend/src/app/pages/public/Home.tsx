@@ -349,18 +349,18 @@ export default function Home() {
                   return (
                     <div
                       key={service.id}
-                      className={`group p-5 sm:p-6 border-[#E8DFD8] md:odd:border-r hover:bg-[#FAF7F2]/80 transition-colors flex flex-col justify-between gap-3 ${
+                      className={`group p-5 sm:p-6 border-[#E8DFD8] md:odd:border-r hover:bg-[#FAF7F2]/80 transition-colors flex flex-col justify-between gap-3 min-w-0 overflow-hidden ${
                         isLastSingle ? "" : isSecondLastEven ? "border-b md:border-b-0" : "border-b"
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-4">
-                        <div className="min-w-0">
+                      <div className="flex items-start justify-between gap-4 min-w-0">
+                        <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#6E5D58] mb-1">
                             <span className="text-[#BE346E]">{cls}</span>
                             <span aria-hidden="true">·</span>
                             <span className="tabular-nums">{ageLabel}</span>
                           </div>
-                          <h3 className="font-editorial text-lg sm:text-[19px] font-semibold text-[#3A2622] leading-snug">
+                          <h3 className="font-editorial text-lg sm:text-[19px] font-semibold text-[#3A2622] leading-snug break-words [overflow-wrap:anywhere]">
                             {service.name}
                           </h3>
                         </div>
@@ -374,8 +374,8 @@ export default function Home() {
                         </div>
                       </div>
 
-                      <div className="flex items-end justify-between gap-4 pt-1">
-                        <p className="text-xs sm:text-sm text-[#6E5D58] leading-relaxed line-clamp-2 flex-1">
+                      <div className="flex items-end justify-between gap-4 pt-1 min-w-0">
+                        <p className="text-xs sm:text-sm text-[#6E5D58] leading-relaxed line-clamp-2 flex-1 min-w-0 break-words [overflow-wrap:anywhere]">
                           {service.description}
                         </p>
                         <Link
@@ -437,9 +437,9 @@ export default function Home() {
             {reviews.map((r) => (
               <div
                 key={r.id}
-                className="bg-white border border-[#E8DFD8] rounded-2xl p-6 flex flex-col justify-between transition-colors hover:border-[#D7C9BE]"
+                className="bg-white border border-[#E8DFD8] rounded-2xl p-6 flex flex-col justify-between transition-colors hover:border-[#D7C9BE] min-w-0 overflow-hidden"
               >
-                <div className="flex flex-col gap-4">
+                <div className="flex flex-col gap-4 min-w-0">
                   <div className="flex gap-0.5">
                     {Array.from({ length: 5 }).map((_, idx) => (
                       <Star
@@ -449,17 +449,17 @@ export default function Home() {
                       />
                     ))}
                   </div>
-                  <p className="text-[#3A2622] text-sm leading-relaxed border-l-2 border-[#BE346E]/50 pl-3.5">
+                  <p className="text-[#3A2622] text-sm leading-relaxed border-l-2 border-[#BE346E]/50 pl-3.5 break-words [overflow-wrap:anywhere]">
                     &ldquo;{r.comment || "Sangat puas dengan pelayanan Mayesha!"}&rdquo;
                   </p>
                 </div>
 
-                <div className="mt-6 pt-4 border-t border-[#E8DFD8] flex items-center justify-between">
-                  <div>
-                    <p className="font-semibold text-[#3A2622] text-xs">{r.user_name}</p>
-                    <p className="text-[11px] text-[#6E5D58]">{r.service_name}</p>
+                <div className="mt-6 pt-4 border-t border-[#E8DFD8] flex items-center justify-between gap-3 min-w-0">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-[#3A2622] text-xs truncate">{r.user_name}</p>
+                    <p className="text-[11px] text-[#6E5D58] truncate">{r.service_name}</p>
                   </div>
-                  <span className="text-[11px] text-[#6E5D58] tabular-nums">
+                  <span className="text-[11px] text-[#6E5D58] tabular-nums shrink-0">
                     {new Date(r.created_at || "").toLocaleDateString("id-ID", { day: "numeric", month: "short" })}
                   </span>
                 </div>

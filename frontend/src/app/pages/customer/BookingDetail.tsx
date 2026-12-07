@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { useParams, Link, useNavigate } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { useParams, Link, useNavigate, useLocation } from "react-router";
 import { generateQrMatrix } from "@/utils/qrGenerator";
 import {
   ArrowLeft,
@@ -10,6 +10,9 @@ import {
   CreditCard,
   CircleNotch as Loader2,
   Image as FileImage,
+  FileText,
+  Trash as Trash2,
+  ArrowSquareOut as ExternalLink,
   UploadSimple as Upload,
   CheckCircle,
   XCircle,
@@ -34,13 +37,27 @@ import { getStorageUrl } from "@/lib/axios";
 export default function BookingDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [booking, setBooking] = useState<Reservation | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const location = useLocation();
+  const initialReservation = (location.state as { reservation?: Reservation } | null)?.reservation;
+  const matchedInitial = initialReservation && initialReservation.id === Number(id) ? initialReservation : null;
+
+  const [booking, setBooking] = useState<Reservation | null>(matchedInitial);
+  const [isLoading, setIsLoading] = useState(!matchedInitial);
   const [isUploading, setIsUploading] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [filePreview, setFilePreview] = useState<string | null>(null);
   const [timeLeft, setTimeLeft] = useState<string>("");
   const [imageError, setImageError] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const isSelectedPdf = Boolean(
+    selectedFile && (selectedFile.type === "application/pdf" || /\.pdf$/i.test(selectedFile.name))
+  );
+  const isUploadedPdf = (url?: string | null) => Boolean(url && /\.pdf($|\?)/i.test(url));
+  const formatFileSize = (bytes: number) =>
+    bytes >= 1024 * 1024
+      ? `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+      : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
   // State untuk form ulasan / rating
   const [rating, setRating] = useState(5);
@@ -56,8 +73,8 @@ export default function BookingDetail() {
   const [slotAvailability, setSlotAvailability] = useState<SlotAvailability | null>(null);
   const [isLoadingSlots, setIsLoadingSlots] = useState(false);
 
-  const fetchDetail = async () => {
-    setIsLoading(true);
+  const fetchDetail = async (showSpinner = !booking) => {
+    if (showSpinner) setIsLoading(true);
     try {
       const all = await getMyReservations();
       const match = all.find((r) => r.id === Number(id));
@@ -68,7 +85,9 @@ export default function BookingDetail() {
         navigate("/dashboard");
       }
     } catch {
-      toast.error("Gagal mengambil detail reservasi.");
+      if (!booking) {
+        toast.error("Gagal mengambil detail reservasi.");
+      }
     } finally {
       setIsLoading(false);
     }
@@ -137,7 +156,7 @@ export default function BookingDetail() {
   };
 
   useEffect(() => {
-    fetchDetail();
+    fetchDetail(!matchedInitial);
   }, [id]);
 
   // ── Countdown Timer for Pending Expiry ──────────────────────────────────────
@@ -166,16 +185,53 @@ export default function BookingDetail() {
     return () => clearInterval(interval);
   }, [booking]);
 
+  useEffect(() => {
+    return () => {
+      if (filePreview) {
+        URL.revokeObjectURL(filePreview);
+      }
+    };
+  }, [filePreview]);
+
+  const clearSelectedFile = () => {
+    if (filePreview) {
+      URL.revokeObjectURL(filePreview);
+    }
+    setSelectedFile(null);
+    setFilePreview(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 2 * 1024 * 1024) {
-        toast.error("Ukuran file gambar maksimal 2MB.");
-        return;
-      }
-      setSelectedFile(file);
-      setFilePreview(URL.createObjectURL(file));
+    if (!file) return;
+
+    const allowedMimes = ["image/jpeg", "image/jpg", "image/png", "image/webp", "application/pdf"];
+    const allowedExt = /\.(jpe?g|png|webp|pdf)$/i;
+    const isMimeValid = file.type ? allowedMimes.includes(file.type.toLowerCase()) : true;
+    const isExtValid = allowedExt.test(file.name);
+
+    if (!isMimeValid || !isExtValid) {
+      toast.error("Format file tidak didukung. Unggah gambar (JPG, JPEG, PNG, WEBP) atau dokumen PDF.");
+      e.target.value = "";
+      return;
     }
+
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error("Ukuran file bukti pembayaran maksimal 2MB.");
+      e.target.value = "";
+      return;
+    }
+
+    if (filePreview) {
+      URL.revokeObjectURL(filePreview);
+    }
+
+    setSelectedFile(file);
+    const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+    setFilePreview(isPdf ? null : URL.createObjectURL(file));
   };
 
   const handleUpload = async (e: React.FormEvent) => {
@@ -186,11 +242,13 @@ export default function BookingDetail() {
     try {
       await uploadPaymentProof(booking.id, selectedFile);
       toast.success("Bukti pembayaran berhasil diunggah. Mohon tunggu verifikasi admin.");
-      setSelectedFile(null);
-      setFilePreview(null);
+      clearSelectedFile();
+      setImageError(false);
       fetchDetail();
     } catch (err: any) {
-      toast.error(err.response?.data?.message ?? "Gagal mengupload bukti pembayaran.");
+      const errors = err.response?.data?.errors as Record<string, string[]> | undefined;
+      const firstFieldError = errors ? Object.values(errors).flat()[0] : null;
+      toast.error(firstFieldError ?? err.response?.data?.message ?? "Gagal mengupload bukti pembayaran.");
     } finally {
       setIsUploading(false);
     }
@@ -256,8 +314,8 @@ export default function BookingDetail() {
 
       <div className="grid md:grid-cols-3 gap-8 items-start">
         {/* Detail Info (2 Columns) */}
-        <div className="md:col-span-2 flex flex-col gap-6">
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="glass-panel p-8">
+        <div className="md:col-span-2 min-w-0 flex flex-col gap-6">
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="glass-panel p-6 sm:p-8 min-w-0 overflow-hidden">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#E8DFD8] pb-6 mb-6">
               <div>
                 <h1 className="text-2xl font-extrabold text-[#3A2622] tracking-tight">Detail Reservasi</h1>
@@ -298,11 +356,11 @@ export default function BookingDetail() {
 
             <div className="grid sm:grid-cols-2 gap-8">
               {/* Sesi Info */}
-              <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-4 min-w-0">
                 <h3 className="font-bold text-[#3A2622] flex items-center gap-2 text-sm uppercase tracking-wider text-[#6E5D58]">
                   <Calendar className="text-[#BE346E]" size={16} /> Info Sesi Spa
                 </h3>
-                <div className="bg-[#F7F3EE] p-5 rounded-2xl border border-[#E8DFD8] flex flex-col gap-3.5 text-sm shadow-xs">
+                <div className="bg-[#F7F3EE] p-5 rounded-2xl border border-[#E8DFD8] flex flex-col gap-3.5 text-sm shadow-xs min-w-0 overflow-hidden">
                   {/* Tanggal Sesi */}
                   <div className="flex items-start justify-between gap-2 pb-3 border-b border-[#E8DFD8]">
                     <span className="text-[#6E5D58] font-medium text-xs shrink-0">Tanggal</span>
@@ -326,9 +384,9 @@ export default function BookingDetail() {
                   </div>
 
                   {/* Layanan */}
-                  <div className="flex items-start justify-between gap-2 pb-3 border-b border-[#E8DFD8]">
+                  <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#E8DFD8]">
                     <span className="text-[#6E5D58] font-medium text-xs shrink-0">Layanan</span>
-                    <span className="font-bold text-[#3A2622] text-xs sm:text-sm text-right leading-snug">
+                    <span className="font-bold text-[#3A2622] text-xs sm:text-sm text-right leading-snug min-w-0 break-words [overflow-wrap:anywhere]">
                       {booking.service?.name ?? "-"}
                     </span>
                   </div>
@@ -344,29 +402,31 @@ export default function BookingDetail() {
                   {/* Terapis */}
                   <div className="flex items-start justify-between gap-4 pb-3 border-b border-[#E8DFD8]">
                     <span className="text-[#6E5D58] font-medium text-xs shrink-0">Terapis</span>
-                    <span className="font-bold text-[#3A2622] text-xs sm:text-sm text-right leading-snug">
+                    <span className="font-bold text-[#3A2622] text-xs sm:text-sm text-right leading-snug min-w-0 break-words [overflow-wrap:anywhere]">
                       {booking.therapist?.name || "Otomatis / Belum Ditentukan"}
                     </span>
                   </div>
 
                   {/* Lokasi */}
-                  <div className="flex flex-col gap-2 pt-1">
+                  <div className="flex flex-col gap-2 pt-1 min-w-0">
                     <div className="flex items-start justify-between gap-4">
                       <span className="text-[#6E5D58] font-medium text-xs shrink-0">Lokasi</span>
-                      <span className="font-bold text-[#3A2622] text-xs sm:text-sm text-right leading-snug">
+                      <span className="font-bold text-[#3A2622] text-xs sm:text-sm text-right leading-snug min-w-0 break-words">
                         {booking.delivery_address ? "Home Care (Kunjungan Rumah)" : "Studio Mayesha Baby Spa"}
                       </span>
                     </div>
 
                     {booking.delivery_address && (
-                      <div className="mt-2 p-3.5 bg-white rounded-xl border border-[#E8DFD8] text-xs text-[#6E5D58] leading-relaxed shadow-xs break-words">
+                      <div className="mt-2 p-3.5 bg-white rounded-xl border border-[#E8DFD8] text-xs text-[#6E5D58] leading-relaxed shadow-xs min-w-0 overflow-hidden break-words [overflow-wrap:anywhere]">
                         <span className="font-bold text-[#3A2622] flex items-center gap-1.5 mb-1.5">
                           <MapPin size={13} className="text-[#BE346E] shrink-0" />
                           Detail Alamat Kunjungan:
                         </span>
                         {booking.delivery_address.includes("https://maps.google.com") ? (
-                          <div className="space-y-2 mt-1">
-                            <p>{booking.delivery_address.replace(/\n?📍 Titik GPS: https:\/\/maps\.google\.com\/\?q=[-0-9.,]+/g, "").trim() || "Titik GPS telah disematkan."}</p>
+                          <div className="space-y-2 mt-1 min-w-0">
+                            <p className="break-words [overflow-wrap:anywhere]">
+                              {booking.delivery_address.replace(/\n?📍 Titik GPS: https:\/\/maps\.google\.com\/\?q=[-0-9.,]+/g, "").trim() || "Titik GPS telah disematkan."}
+                            </p>
                             {booking.delivery_address.match(/https:\/\/maps\.google\.com\/\?q=[-0-9.,]+/g)?.map((link, idx) => (
                               <a
                                 key={idx}
@@ -380,7 +440,7 @@ export default function BookingDetail() {
                             ))}
                           </div>
                         ) : (
-                          <p className="mt-0.5">{booking.delivery_address}</p>
+                          <p className="mt-0.5 break-words [overflow-wrap:anywhere]">{booking.delivery_address}</p>
                         )}
                       </div>
                     )}
@@ -389,14 +449,14 @@ export default function BookingDetail() {
               </div>
 
               {/* Bayi Info */}
-              <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-4 min-w-0">
                 <h3 className="font-bold text-[#3A2622] flex items-center gap-2 text-sm uppercase tracking-wider text-[#6E5D58]">
                   <User className="text-[#BE346E]" size={16} /> Profil Si Kecil
                 </h3>
-                <div className="bg-[#F7F3EE] p-5 rounded-2xl border border-[#E8DFD8] flex flex-col gap-3.5 text-sm h-full">
-                  <div className="flex items-center justify-between gap-4 pb-3 border-b border-[#E8DFD8]">
+                <div className="bg-[#F7F3EE] p-5 rounded-2xl border border-[#E8DFD8] flex flex-col gap-3.5 text-sm h-full min-w-0 overflow-hidden">
+                  <div className="flex items-start justify-between gap-4 pb-3 border-b border-[#E8DFD8]">
                     <span className="text-[#6E5D58] font-medium text-xs shrink-0">Nama Panggilan</span>
-                    <span className="font-bold text-[#3A2622] text-xs sm:text-sm text-right">
+                    <span className="font-bold text-[#3A2622] text-xs sm:text-sm text-right min-w-0 break-words [overflow-wrap:anywhere]">
                       {booking.baby_name ?? "-"}
                     </span>
                   </div>
@@ -406,9 +466,9 @@ export default function BookingDetail() {
                       {booking.baby_age != null ? `${booking.baby_age} Bulan` : "-"}
                     </span>
                   </div>
-                  <div className="flex flex-col gap-1.5 pt-1">
+                  <div className="flex flex-col gap-1.5 pt-1 min-w-0">
                     <span className="text-[#6E5D58] font-medium text-xs">Catatan / Pesan</span>
-                    <p className="text-xs sm:text-sm text-[#3A2622] italic leading-relaxed">
+                    <p className="text-xs sm:text-sm text-[#3A2622] italic leading-relaxed break-words [overflow-wrap:anywhere]">
                       {booking.notes ? `"${booking.notes}"` : "Tidak ada catatan khusus."}
                     </p>
                   </div>
@@ -458,7 +518,7 @@ export default function BookingDetail() {
 
               {booking.review ? (
                 // Already Reviewed
-                <div className="bg-[#F7F3EE] p-5 rounded-2xl border border-[#E8DFD8] flex flex-col gap-3">
+                <div className="bg-[#F7F3EE] p-5 rounded-2xl border border-[#E8DFD8] flex flex-col gap-3 min-w-0 overflow-hidden">
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-[#6E5D58] font-bold uppercase tracking-wider">Ulasan Anda</span>
                     <div className="flex gap-1">
@@ -471,7 +531,7 @@ export default function BookingDetail() {
                       ))}
                     </div>
                   </div>
-                  <p className="text-[#3A2622] text-sm font-semibold italic">
+                  <p className="text-[#3A2622] text-sm font-semibold italic break-words [overflow-wrap:anywhere]">
                     &quot;{booking.review.comment || "Bunda tidak menulis komentar."}&quot;
                   </p>
                   <p className="text-[10px] text-[#6E5D58] font-medium">Ulasan Anda membantu kami untuk terus meningkatkan layanan spa.</p>
@@ -503,13 +563,17 @@ export default function BookingDetail() {
                   </div>
 
                   <div>
-                    <label className="text-xs font-bold text-[#6E5D58] uppercase tracking-wider block mb-2">Komentar Bunda</label>
+                    <div className="flex items-center justify-between mb-2">
+                      <label className="text-xs font-bold text-[#6E5D58] uppercase tracking-wider block">Komentar Bunda</label>
+                      <span className="text-[11px] text-[#6E5D58] tabular-nums">{comment.length}/500</span>
+                    </div>
                     <textarea
                       rows={3}
+                      maxLength={500}
                       placeholder="Bagikan ulasan jujur Bunda tentang pijatan terapis, kebersihan kolam, ramahnya staf, dll..."
                       className="input-glass resize-none py-2.5"
                       value={comment}
-                      onChange={(e) => setComment(e.target.value)}
+                      onChange={(e) => setComment(e.target.value.slice(0, 500))}
                     />
                   </div>
 
@@ -533,7 +597,7 @@ export default function BookingDetail() {
         </div>
 
         {/* QRIS / Upload Proof Area (1 Column) */}
-        <div className="md:col-span-1 print:hidden">
+        <div className="md:col-span-1 min-w-0 print:hidden">
           {booking.status === "pending" && (
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
@@ -614,26 +678,79 @@ export default function BookingDetail() {
                   <label className="text-xs font-bold text-[#6E5D58] uppercase tracking-wider block mb-2">
                     Unggah Bukti Transfer
                   </label>
-                  <div className="flex flex-col items-center justify-center border-2 border-dashed border-[#E8DFD8] hover:border-[#D7C9BE] rounded-2xl p-4 transition-colors relative cursor-pointer group bg-[#FAF7F2]">
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleFileChange}
-                      className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-                      required
-                    />
-                    {filePreview ? (
-                      <div className="w-full aspect-video rounded-lg overflow-hidden border border-[#E8DFD8]">
-                        <img src={filePreview} alt="Preview Bukti" className="w-full h-full object-cover" />
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
+                    onChange={handleFileChange}
+                    className="sr-only"
+                  />
+
+                  {selectedFile ? (
+                    <div className="border border-[#E8DFD8] rounded-2xl p-3.5 bg-[#FAF7F2] flex flex-col gap-3">
+                      {isSelectedPdf ? (
+                        <div className="flex items-center gap-3 p-3 bg-white rounded-xl border border-[#E8DFD8] min-w-0">
+                          <div className="w-10 h-10 rounded-xl bg-[#F9EBEF] text-[#BE346E] flex items-center justify-center shrink-0">
+                            <FileText size={22} />
+                          </div>
+                          <div className="min-w-0 flex-1 text-left">
+                            <p className="text-xs font-bold text-[#3A2622] truncate" title={selectedFile.name}>
+                              {selectedFile.name}
+                            </p>
+                            <p className="text-[11px] text-[#6E5D58] mt-0.5">
+                              Dokumen PDF · {formatFileSize(selectedFile.size)}
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col gap-2">
+                          <div className="w-full aspect-video rounded-xl overflow-hidden border border-[#E8DFD8] bg-white">
+                            {filePreview && (
+                              <img
+                                src={filePreview}
+                                alt="Pratinjau Bukti Pembayaran"
+                                className="w-full h-full object-contain"
+                              />
+                            )}
+                          </div>
+                          <p className="text-[11px] text-[#6E5D58] truncate text-center" title={selectedFile.name}>
+                            {selectedFile.name} ({formatFileSize(selectedFile.size)})
+                          </p>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          disabled={isUploading}
+                          className="px-3 py-2 rounded-xl border border-[#E8DFD8] bg-white hover:border-[#BE346E] text-[#3A2622] hover:text-[#BE346E] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <Upload size={14} /> Ganti File
+                        </button>
+                        <button
+                          type="button"
+                          onClick={clearSelectedFile}
+                          disabled={isUploading}
+                          className="px-3 py-2 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-600 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <Trash2 size={14} /> Hapus File
+                        </button>
                       </div>
-                    ) : (
-                      <div className="text-[#6E5D58] flex flex-col items-center gap-2 group-hover:text-[#BE346E] transition-colors">
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="w-full flex flex-col items-center justify-center border-2 border-dashed border-[#E8DFD8] hover:border-[#BE346E] rounded-2xl p-5 transition-colors cursor-pointer group bg-[#FAF7F2]"
+                    >
+                      <div className="text-[#6E5D58] flex flex-col items-center gap-1.5 group-hover:text-[#BE346E] transition-colors">
                         <Upload size={24} />
-                        <span className="text-[10px] font-bold uppercase tracking-wider">Pilih Gambar</span>
-                        <span className="text-[10px] text-[#6E5D58]">(Max 2MB)</span>
+                        <span className="text-xs font-bold">Pilih Gambar atau PDF</span>
+                        <span className="text-[10px] text-[#6E5D58]">JPG, PNG, WEBP, atau PDF (Maks 2MB)</span>
                       </div>
-                    )}
-                  </div>
+                    </button>
+                  )}
                 </div>
 
                 <button
@@ -658,29 +775,56 @@ export default function BookingDetail() {
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
-              className="glass-panel p-6 border-[#E8DFD8] flex flex-col gap-4"
+              className="glass-panel p-6 border-[#E8DFD8] flex flex-col gap-4 min-w-0 overflow-hidden"
             >
               <h3 className="font-bold text-[#3A2622] text-sm uppercase tracking-wider text-[#6E5D58] flex items-center gap-1.5">
-                <FileImage size={16} className="text-[#BE346E]" /> Bukti Pembayaran Anda
+                {isUploadedPdf(booking.payment_proof_url) ? (
+                  <FileText size={16} className="text-[#BE346E]" />
+                ) : (
+                  <FileImage size={16} className="text-[#BE346E]" />
+                )}{" "}
+                Bukti Pembayaran Anda
               </h3>
-              <div className="w-full aspect-[3/4] bg-[#F7F3EE] border border-[#E8DFD8] rounded-2xl overflow-hidden p-2 relative flex items-center justify-center">
-                {imageError ? (
-                  <div className="text-center p-4 flex flex-col items-center gap-2 text-[#6E5D58]">
-                    <FileImage size={36} className="text-[#D7C9BE]" />
-                    <p className="text-xs font-medium text-[#6E5D58]">File bukti tidak dapat dimuat</p>
-                    <p className="text-[11px] text-[#6E5D58]">
-                      Foto pada server sementara mungkin telah terhapus saat redeploy.
+              {isUploadedPdf(booking.payment_proof_url) ? (
+                <div className="w-full bg-[#F7F3EE] border border-[#E8DFD8] rounded-2xl p-5 flex flex-col items-center gap-3 text-center">
+                  <div className="w-12 h-12 rounded-2xl bg-[#F9EBEF] text-[#BE346E] flex items-center justify-center">
+                    <FileText size={26} />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-[#3A2622]">Dokumen Bukti Transfer (PDF)</p>
+                    <p className="text-[11px] text-[#6E5D58] mt-0.5">
+                      Klik tombol di bawah untuk melihat file bukti pembayaran.
                     </p>
                   </div>
-                ) : (
-                  <img
-                    src={getStorageUrl(booking.payment_proof_url)}
-                    alt="Bukti Transfer QRIS"
-                    className="w-full h-full object-cover rounded-xl"
-                    onError={() => setImageError(true)}
-                  />
-                )}
-              </div>
+                  <a
+                    href={getStorageUrl(booking.payment_proof_url)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-secondary !min-h-[38px] !px-4 text-xs inline-flex items-center gap-1.5"
+                  >
+                    <ExternalLink size={14} /> Buka Dokumen PDF
+                  </a>
+                </div>
+              ) : (
+                <div className="w-full aspect-[3/4] bg-[#F7F3EE] border border-[#E8DFD8] rounded-2xl overflow-hidden p-2 relative flex items-center justify-center">
+                  {imageError ? (
+                    <div className="text-center p-4 flex flex-col items-center gap-2 text-[#6E5D58]">
+                      <FileImage size={36} className="text-[#D7C9BE]" />
+                      <p className="text-xs font-medium text-[#6E5D58]">File bukti tidak dapat dimuat</p>
+                      <p className="text-[11px] text-[#6E5D58]">
+                        Foto pada server sementara mungkin telah terhapus saat redeploy.
+                      </p>
+                    </div>
+                  ) : (
+                    <img
+                      src={getStorageUrl(booking.payment_proof_url)}
+                      alt="Bukti Transfer QRIS"
+                      className="w-full h-full object-cover rounded-xl"
+                      onError={() => setImageError(true)}
+                    />
+                  )}
+                </div>
+              )}
             </motion.div>
           )}
         </div>
@@ -701,7 +845,7 @@ export default function BookingDetail() {
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className="glass-panel w-full max-w-md p-6 relative z-10 border border-[#E8DFD8] shadow-xl flex flex-col gap-5"
+              className="glass-panel w-full max-w-md max-h-[90vh] overflow-y-auto overflow-x-hidden p-6 relative z-10 border border-[#E8DFD8] shadow-xl flex flex-col gap-5"
             >
               <div className="flex items-center justify-between">
                 <div>
@@ -778,13 +922,17 @@ export default function BookingDetail() {
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">Alasan / Catatan (Opsional)</label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-bold text-[#6E5D58] uppercase block">Alasan / Catatan (Opsional)</label>
+                    <span className="text-[11px] text-[#6E5D58] tabular-nums">{rescheduleNotes.length}/500</span>
+                  </div>
                   <textarea
                     rows={2}
+                    maxLength={500}
                     placeholder="Misal: Si kecil baru imunisasi, mohon diundur..."
                     className="input-glass w-full resize-none py-2"
                     value={rescheduleNotes}
-                    onChange={(e) => setRescheduleNotes(e.target.value)}
+                    onChange={(e) => setRescheduleNotes(e.target.value.slice(0, 500))}
                   />
                 </div>
 

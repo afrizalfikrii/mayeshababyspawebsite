@@ -16,4 +16,15 @@ export default defineConfig({
     },
   },
   assetsInclude: ['**/*.svg', '**/*.csv'],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom', 'react-router'],
+          'vendor-motion': ['motion'],
+          'vendor-charts': ['recharts'],
+        },
+      },
+    },
+  },
 })

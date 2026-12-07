@@ -16,10 +16,10 @@ class StoreServiceRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name'             => ['required', 'string', 'max:255'],
-            'description'      => ['required', 'string'],
-            'duration_minutes' => ['required', 'integer', 'min:1'],
-            'price'            => ['required', 'numeric', 'min:0'],
+            'name'             => ['required', 'string', 'max:100'],
+            'description'      => ['required', 'string', 'max:600'],
+            'duration_minutes' => ['required', 'integer', 'min:1', 'max:480'],
+            'price'            => ['required', 'numeric', 'min:0', 'max:99999999'],
             'is_active'        => ['sometimes', 'boolean'],
             'category'         => ['sometimes', 'string', Rule::in(['baby_and_kids', 'baby_kids_treatment', 'mom_treatment'])],
             'age_min_months'   => ['sometimes', 'integer', 'min:0', 'max:1200'],
@@ -54,14 +54,17 @@ class StoreServiceRequest extends FormRequest
     {
         return [
             'name.required'             => 'Nama layanan wajib diisi.',
-            'name.max'                  => 'Nama layanan maksimal 255 karakter.',
+            'name.max'                  => 'Nama layanan maksimal 100 karakter.',
             'description.required'      => 'Deskripsi layanan wajib diisi.',
+            'description.max'           => 'Deskripsi layanan maksimal 600 karakter.',
             'duration_minutes.required' => 'Durasi layanan wajib diisi.',
             'duration_minutes.integer'  => 'Durasi layanan harus berupa angka menit.',
             'duration_minutes.min'      => 'Durasi layanan minimal 1 menit.',
+            'duration_minutes.max'      => 'Durasi layanan maksimal 480 menit.',
             'price.required'            => 'Harga layanan wajib diisi.',
             'price.numeric'             => 'Harga layanan harus berupa angka.',
             'price.min'                 => 'Harga layanan tidak boleh bernilai negatif.',
+            'price.max'                 => 'Harga layanan maksimal Rp 99.999.999.',
             'category.in'               => 'Kategori layanan tidak valid.',
             'age_min_months.integer'    => 'Usia minimal harus berupa angka bulan.',
             'age_min_months.min'        => 'Usia minimal tidak boleh negatif.',

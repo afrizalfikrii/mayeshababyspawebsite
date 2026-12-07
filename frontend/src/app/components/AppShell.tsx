@@ -12,16 +12,19 @@ import {
   CaretDown as ChevronDown,
   CalendarBlank as Calendar,
   Key as KeyRound,
+  PencilSimple as UserEdit,
 } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
 import ChangePasswordModal from "./ChangePasswordModal";
+import EditProfileModal from "./EditProfileModal";
 
 export default function AppShell() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
+  const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
   const [activeHomeSection, setActiveHomeSection] = useState<"beranda" | "galeri" | "layanan">("beranda");
   const scrollLockUntilRef = useRef<number>(0);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
@@ -283,6 +286,19 @@ export default function AppShell() {
                           role="menuitem"
                           onClick={() => {
                             setIsAccountMenuOpen(false);
+                            setIsEditProfileOpen(true);
+                          }}
+                          className="w-full flex items-center gap-2.5 px-4 py-2 text-sm font-medium text-[#3A2622] hover:bg-[#FAF7F2] hover:text-[#BE346E] transition-colors cursor-pointer text-left"
+                        >
+                          <UserEdit size={15} className="text-[#6E5D58]" />
+                          Edit Profil
+                        </button>
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setIsAccountMenuOpen(false);
                             setIsChangePasswordOpen(true);
                           }}
                           className="w-full flex items-center gap-2.5 px-4 py-2 text-sm font-medium text-[#3A2622] hover:bg-[#FAF7F2] hover:text-[#BE346E] transition-colors cursor-pointer text-left"
@@ -380,6 +396,16 @@ export default function AppShell() {
                   >
                     {isAdmin ? "Admin Area" : "Ruang Bunda"}
                   </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMenuOpen(false);
+                      setIsEditProfileOpen(true);
+                    }}
+                    className="p-2 text-[#3A2622] font-medium text-left flex items-center gap-2 cursor-pointer"
+                  >
+                    <UserEdit size={17} className="text-[#6E5D58]" /> Edit Profil
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -578,6 +604,11 @@ export default function AppShell() {
           </div>
         </footer>
       )}
+
+      <EditProfileModal
+        isOpen={isEditProfileOpen}
+        onClose={() => setIsEditProfileOpen(false)}
+      />
 
       <ChangePasswordModal
         isOpen={isChangePasswordOpen}

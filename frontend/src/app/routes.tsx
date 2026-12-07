@@ -1,17 +1,39 @@
+import { lazy, Suspense, type ComponentType } from "react";
 import { createBrowserRouter } from "react-router";
+import { CircleNotch as Loader2 } from "@phosphor-icons/react";
 import AppShell from "./components/AppShell";
 import Home from "./pages/public/Home";
-import Auth from "./pages/public/Auth";
-import Booking from "./pages/customer/Booking";
-import CustomerDashboard from "./pages/customer/CustomerDashboard";
-import AdminDashboard from "./pages/admin/AdminDashboard";
-import BookingDetail from "./pages/customer/BookingDetail";
-import PaymentSuccess from "./pages/public/PaymentSuccess";
 import {
   RedirectIfAuth,
   RequireAdmin,
   RequireCustomer,
 } from "@/components/guards/RouteGuards";
+
+const Auth = lazy(() => import("./pages/public/Auth"));
+const Booking = lazy(() => import("./pages/customer/Booking"));
+const CustomerDashboard = lazy(() => import("./pages/customer/CustomerDashboard"));
+const AdminDashboard = lazy(() => import("./pages/admin/AdminDashboard"));
+const BookingDetail = lazy(() => import("./pages/customer/BookingDetail"));
+const PaymentSuccess = lazy(() => import("./pages/public/PaymentSuccess"));
+
+function RouteFallback() {
+  return (
+    <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3 px-6">
+      <Loader2 size={28} className="animate-spin text-[#BE346E]" />
+      <p className="text-xs font-medium text-[#6E5D58]">Memuat halaman...</p>
+    </div>
+  );
+}
+
+function withSuspense(LazyComponent: ComponentType) {
+  return function SuspendedRoute() {
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <LazyComponent />
+      </Suspense>
+    );
+  };
+}
 
 function RootErrorBoundary() {
   return (
@@ -51,7 +73,7 @@ export const router = createBrowserRouter([
       {
         Component: RedirectIfAuth,
         children: [
-          { path: "auth", Component: Auth },
+          { path: "auth", Component: withSuspense(Auth) },
         ],
       },
 
@@ -59,10 +81,10 @@ export const router = createBrowserRouter([
       {
         Component: RequireCustomer,
         children: [
-          { path: "reservasi",                  Component: Booking },
-          { path: "dashboard",                  Component: CustomerDashboard },
-          { path: "dashboard/reservasi/:id",    Component: BookingDetail },
-          { path: "pembayaran-sukses",          Component: PaymentSuccess },
+          { path: "reservasi",               Component: withSuspense(Booking) },
+          { path: "dashboard",               Component: withSuspense(CustomerDashboard) },
+          { path: "dashboard/reservasi/:id", Component: withSuspense(BookingDetail) },
+          { path: "pembayaran-sukses",       Component: withSuspense(PaymentSuccess) },
         ],
       },
 
@@ -70,7 +92,7 @@ export const router = createBrowserRouter([
       {
         Component: RequireAdmin,
         children: [
-          { path: "admin", Component: AdminDashboard },
+          { path: "admin", Component: withSuspense(AdminDashboard) },
         ],
       },
     ],

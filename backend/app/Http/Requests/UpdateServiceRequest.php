@@ -16,10 +16,10 @@ class UpdateServiceRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name'             => ['sometimes', 'string', 'max:255'],
-            'description'      => ['sometimes', 'string'],
-            'duration_minutes' => ['sometimes', 'integer', 'min:1'],
-            'price'            => ['sometimes', 'numeric', 'min:0'],
+            'name'             => ['sometimes', 'string', 'max:100'],
+            'description'      => ['sometimes', 'string', 'max:600'],
+            'duration_minutes' => ['sometimes', 'integer', 'min:1', 'max:480'],
+            'price'            => ['sometimes', 'numeric', 'min:0', 'max:99999999'],
             'is_active'        => ['sometimes', 'boolean'],
             'category'         => ['sometimes', 'string', Rule::in(['baby_and_kids', 'baby_kids_treatment', 'mom_treatment'])],
             'age_min_months'   => ['sometimes', 'integer', 'min:0', 'max:1200'],
@@ -62,11 +62,14 @@ class UpdateServiceRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'name.max'                 => 'Nama layanan maksimal 255 karakter.',
+            'name.max'                 => 'Nama layanan maksimal 100 karakter.',
+            'description.max'          => 'Deskripsi layanan maksimal 600 karakter.',
             'duration_minutes.integer' => 'Durasi layanan harus berupa angka menit.',
             'duration_minutes.min'     => 'Durasi layanan minimal 1 menit.',
+            'duration_minutes.max'     => 'Durasi layanan maksimal 480 menit.',
             'price.numeric'            => 'Harga layanan harus berupa angka.',
             'price.min'                => 'Harga layanan tidak boleh bernilai negatif.',
+            'price.max'                => 'Harga layanan maksimal Rp 99.999.999.',
             'category.in'              => 'Kategori layanan tidak valid.',
             'age_min_months.integer'   => 'Usia minimal harus berupa angka bulan.',
             'age_min_months.min'       => 'Usia minimal tidak boleh negatif.',

@@ -14,17 +14,17 @@ class UploadProofRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'payment_proof' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+            'payment_proof' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:2048'],
         ];
     }
 
     public function messages(): array
     {
         return [
-            'payment_proof.required' => 'Silakan unggah foto bukti pembayaran terlebih dahulu.',
-            'payment_proof.image'    => 'File yang diunggah harus berupa gambar yang valid.',
-            'payment_proof.mimes'    => 'Format gambar yang didukung: JPG, JPEG, PNG, atau WEBP.',
-            'payment_proof.max'      => 'Ukuran foto bukti pembayaran maksimal 2MB.',
+            'payment_proof.required' => 'Silakan unggah bukti pembayaran terlebih dahulu.',
+            'payment_proof.file'     => 'File bukti pembayaran tidak valid.',
+            'payment_proof.mimes'    => 'Format bukti pembayaran yang didukung hanya gambar (JPG, JPEG, PNG, WEBP) atau PDF.',
+            'payment_proof.max'      => 'Ukuran file bukti pembayaran maksimal 2MB.',
         ];
     }
 }

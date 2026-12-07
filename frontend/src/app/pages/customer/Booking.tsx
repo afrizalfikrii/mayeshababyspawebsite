@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import {
   CalendarBlank as Calendar,
   Clock,
   CheckCircle,
+  Check,
   CaretRight as ChevronRight,
+  CaretDown as ChevronDown,
   User,
   CircleNotch as Loader2,
   Sparkle as Sparkles,
@@ -67,6 +69,36 @@ export default function Booking() {
   const [slotAvailability, setSlotAvailability] = useState<SlotAvailability | null>(null);
   const [isLoadingSlots, setIsLoadingSlots] = useState(false);
 
+  // ── Therapist Searchable Dropdown State ─────────────────────────────────────
+  const [isTherapistDropdownOpen, setIsTherapistDropdownOpen] = useState(false);
+  const [therapistSearch, setTherapistSearch] = useState("");
+  const therapistDropdownRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setIsTherapistDropdownOpen(false);
+    setTherapistSearch("");
+  }, [step]);
+
+  useEffect(() => {
+    if (!isTherapistDropdownOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (therapistDropdownRef.current && !therapistDropdownRef.current.contains(event.target as Node)) {
+        setIsTherapistDropdownOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsTherapistDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isTherapistDropdownOpen]);
+
   // ── Baby State ──────────────────────────────────────────────────────────────
   const [babies, setBabies] = useState<Baby[]>([]);
   const [isLoadingBabies, setIsLoadingBabies] = useState(true);
@@ -84,44 +116,71 @@ export default function Booking() {
   };
 
   useEffect(() => {
-    const fetchInitialData = async () => {
-      try {
-        const [servicesData, therapistsData, babiesData] = await Promise.all([
-          getServices(),
-          getTherapists(),
-          getBabies(),
-        ]);
-        setServices(servicesData);
-        setTherapists(therapistsData);
-        setBabies(babiesData);
+    let isMounted = true;
 
-        // Baca ?service_id dari URL (dari tombol "Pesan Sekarang" di rekomendasi)
+    // 1. Load services first so Step 1 renders immediately (0ms if cached from Home)
+    getServices()
+      .then((servicesData) => {
+        if (!isMounted) return;
+        setServices(servicesData);
         const preselectedId = parseInt(searchParams.get("service_id") ?? "0");
-        const defaultService = preselectedId && servicesData.find((s) => s.id === preselectedId)
-          ? preselectedId
-          : servicesData[0]?.id ?? 0;
-        setFormData((prev) => ({ ...prev, serviceId: defaultService, deliveryAddress: user?.address ?? "" }));
+        const defaultService =
+          preselectedId && servicesData.find((s) => s.id === preselectedId)
+            ? preselectedId
+            : servicesData[0]?.id ?? 0;
+        setFormData((prev) => ({
+          ...prev,
+          serviceId: prev.serviceId || defaultService,
+          deliveryAddress: prev.deliveryAddress || (user?.address ?? ""),
+        }));
+      })
+      .catch(() => {
+        if (isMounted) {
+          toast.error("Gagal mengambil data layanan. Coba muat ulang halaman.");
+        }
+      })
+      .finally(() => {
+        if (isMounted) setIsLoadingServices(false);
+      });
+
+    // 2. Load therapists & baby profiles in the background (needed only at Step 2 & Step 3)
+    getTherapists()
+      .then((therapistsData) => {
+        if (isMounted) setTherapists(therapistsData);
+      })
+      .catch(() => {});
+
+    getBabies()
+      .then((babiesData) => {
+        if (!isMounted) return;
+        setBabies(babiesData);
         if (babiesData.length > 0) {
-          setFormData((prev) => ({
-            ...prev,
-            babyId: String(babiesData[0].id),
-            babyName: babiesData[0].name,
-            babyAge: String(calculateAgeInMonths(babiesData[0].birth_date)),
-            notes: babiesData[0].notes || "",
-            deliveryAddress: user?.address ?? "",
-          }));
+          setFormData((prev) => {
+            if (prev.babyName || prev.babyId) return prev;
+            return {
+              ...prev,
+              babyId: String(babiesData[0].id),
+              babyName: babiesData[0].name,
+              babyAge: String(calculateAgeInMonths(babiesData[0].birth_date)),
+              notes: babiesData[0].notes || "",
+              deliveryAddress: prev.deliveryAddress || (user?.address ?? ""),
+            };
+          });
           setBabyProfileMode("select");
         } else {
           setBabyProfileMode("manual");
         }
-      } catch {
-        toast.error("Gagal mengambil data layanan. Coba muat ulang halaman.");
-      } finally {
-        setIsLoadingServices(false);
-        setIsLoadingBabies(false);
-      }
+      })
+      .catch(() => {
+        if (isMounted) setBabyProfileMode("manual");
+      })
+      .finally(() => {
+        if (isMounted) setIsLoadingBabies(false);
+      });
+
+    return () => {
+      isMounted = false;
     };
-    fetchInitialData();
   }, []);
 
   // Fetch slot availability whenever date or service changes (on Step 2)
@@ -447,14 +506,14 @@ export default function Booking() {
                       return (
                         <label
                           key={s.id}
-                          className={`flex flex-col gap-2 p-3.5 sm:p-4 border rounded-2xl cursor-pointer transition-colors ${
+                          className={`flex flex-col gap-2 p-3.5 sm:p-4 border rounded-2xl cursor-pointer transition-colors min-w-0 overflow-hidden ${
                             isSelected
                               ? "border-[#BE346E] bg-[#F9EBEF]/45 ring-1 ring-[#BE346E]"
                               : "border-[#E8DFD8] hover:border-[#D7C9BE] bg-white"
                           }`}
                         >
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="flex items-start gap-3 min-w-0">
+                          <div className="flex items-start justify-between gap-3 min-w-0">
+                            <div className="flex items-start gap-3 min-w-0 flex-1">
                               <input
                                 type="radio"
                                 name="serviceId"
@@ -463,8 +522,8 @@ export default function Booking() {
                                 onChange={() => setFormData({ ...formData, serviceId: s.id })}
                                 className="w-4 h-4 mt-1 shrink-0 accent-[#BE346E] cursor-pointer"
                               />
-                              <div className="min-w-0">
-                                <h4 className="font-semibold text-[#3A2622] text-sm leading-snug">
+                              <div className="min-w-0 flex-1">
+                                <h4 className="font-semibold text-[#3A2622] text-sm leading-snug break-words [overflow-wrap:anywhere]">
                                   {s.name}
                                 </h4>
                                 <p className="text-[11px] text-[#6E5D58] mt-1 tabular-nums">
@@ -594,49 +653,201 @@ export default function Booking() {
                   </div>
                 </div>
 
-                {/* Pemilihan terapis */}
-                <div className="border-t border-[#E8DFD8] pt-6 mt-2">
-                  <label className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider mb-2">Pilih Terapis (Opsional)</label>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <label
-                      className={`flex items-center justify-center p-3 border rounded-xl cursor-pointer text-xs font-bold transition-all text-center ${
-                        !formData.therapistId
-                          ? "bg-[#BE346E] text-white border-[#BE346E] shadow-sm"
-                          : "bg-white border-[#E8DFD8] text-[#6E5D58] hover:border-[#D7C9BE]"
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="therapistId"
-                        value=""
-                        checked={!formData.therapistId}
-                        onChange={() => setFormData({ ...formData, therapistId: "" })}
-                        className="hidden"
-                      />
-                      Bebas / Mana Saja (Auto)
+                {/* Pemilihan terapis — Custom Searchable Dropdown */}
+                <div className="border-t border-[#E8DFD8] pt-6 mt-2" ref={therapistDropdownRef}>
+                  <div className="flex items-center justify-between gap-2 mb-2.5">
+                    <label className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider">
+                      Pilih Terapis (Opsional)
                     </label>
-
-                    {therapists.map((t) => (
-                      <label
-                        key={t.id}
-                        className={`flex items-center justify-center p-3 border rounded-xl cursor-pointer text-xs font-bold transition-all text-center ${
-                          formData.therapistId === String(t.id)
-                            ? "bg-[#BE346E] text-white border-[#BE346E] shadow-sm"
-                            : "bg-white border-[#E8DFD8] text-[#6E5D58] hover:border-[#D7C9BE]"
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="therapistId"
-                          value={t.id}
-                          checked={formData.therapistId === String(t.id)}
-                          onChange={() => setFormData({ ...formData, therapistId: String(t.id) })}
-                          className="hidden"
-                        />
-                        {t.name}
-                      </label>
-                    ))}
+                    {therapists.length > 0 && (
+                      <span className="text-[11px] text-[#6E5D58] tabular-nums">
+                        {therapists.length} terapis aktif
+                      </span>
+                    )}
                   </div>
+
+                  {(() => {
+                    const selectedTherapist =
+                      therapists.find((t) => String(t.id) === formData.therapistId) ?? null;
+                    const normalizedTherapistQuery = therapistSearch.trim().toLowerCase();
+                    const filteredTherapists = therapists.filter((t) =>
+                      !normalizedTherapistQuery ? true : t.name.toLowerCase().includes(normalizedTherapistQuery)
+                    );
+                    const getInitials = (fullName: string) =>
+                      fullName
+                        .trim()
+                        .split(/\s+/)
+                        .slice(-1)[0]
+                        ?.substring(0, 2)
+                        .toUpperCase() || "TR";
+
+                    return (
+                      <div className="relative">
+                        <button
+                          type="button"
+                          aria-haspopup="listbox"
+                          aria-expanded={isTherapistDropdownOpen}
+                          onClick={() => setIsTherapistDropdownOpen((prev) => !prev)}
+                          className={`w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border bg-white text-left transition-all cursor-pointer ${
+                            isTherapistDropdownOpen
+                              ? "border-[#BE346E] ring-2 ring-[#BE346E]/15 shadow-sm"
+                              : "border-[#E8DFD8] hover:border-[#D7C9BE]"
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <div
+                              className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                                selectedTherapist
+                                  ? "bg-[#BE346E] text-white"
+                                  : "bg-[#F9EBEF] text-[#BE346E]"
+                              }`}
+                            >
+                              {selectedTherapist ? getInitials(selectedTherapist.name) : <User size={16} />}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-bold text-[#3A2622] truncate">
+                                {selectedTherapist
+                                  ? selectedTherapist.name
+                                  : "Bebas / Mana Saja (Dipilihkan Otomatis)"}
+                              </p>
+                              <p className="text-[11px] text-[#6E5D58] truncate">
+                                {selectedTherapist
+                                  ? "Terapis pilihan Anda · Klik untuk mengganti"
+                                  : "Rekomendasi — Sistem menugaskan terapis yang senggang"}
+                              </p>
+                            </div>
+                          </div>
+                          <ChevronDown
+                            size={16}
+                            className={`text-[#6E5D58] shrink-0 transition-transform duration-200 ${
+                              isTherapistDropdownOpen ? "rotate-180 text-[#BE346E]" : ""
+                            }`}
+                          />
+                        </button>
+
+                        {isTherapistDropdownOpen && (
+                          <div
+                            role="listbox"
+                            className="mt-2 rounded-2xl border border-[#E8DFD8] bg-white shadow-lg overflow-hidden"
+                          >
+                            {/* Kolom Cari Terapis */}
+                            <div className="p-2.5 border-b border-[#E8DFD8] bg-[#FAF7F2]">
+                              <div className="relative">
+                                <Search
+                                  size={14}
+                                  className="absolute left-3 top-1/2 -translate-y-1/2 text-[#6E5D58] pointer-events-none"
+                                />
+                                <input
+                                  type="text"
+                                  value={therapistSearch}
+                                  onChange={(e) => setTherapistSearch(e.target.value)}
+                                  placeholder="Cari nama terapis..."
+                                  aria-label="Cari nama terapis"
+                                  className="input-glass w-full !py-2 pl-9 pr-8 text-xs rounded-xl bg-white"
+                                />
+                                {therapistSearch && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setTherapistSearch("")}
+                                    aria-label="Bersihkan pencarian terapis"
+                                    className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full inline-flex items-center justify-center text-[#6E5D58] hover:text-[#3A2622] hover:bg-[#F4EFE8] cursor-pointer"
+                                  >
+                                    <CloseIcon size={12} />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Daftar Pilihan Terapis (Scrollable) */}
+                            <div className="max-h-56 overflow-y-auto divide-y divide-[#F4EFE8]">
+                              {(!normalizedTherapistQuery ||
+                                "bebas mana saja otomatis".includes(normalizedTherapistQuery)) && (
+                                <button
+                                  type="button"
+                                  role="option"
+                                  aria-selected={!formData.therapistId}
+                                  onClick={() => {
+                                    setFormData({ ...formData, therapistId: "" });
+                                    setIsTherapistDropdownOpen(false);
+                                    setTherapistSearch("");
+                                  }}
+                                  className={`w-full flex items-center justify-between gap-3 px-4 py-3 text-left transition-colors cursor-pointer ${
+                                    !formData.therapistId
+                                      ? "bg-[#F9EBEF]/55"
+                                      : "hover:bg-[#FAF7F2]"
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                                    <div className="w-8 h-8 rounded-full bg-[#F9EBEF] text-[#BE346E] flex items-center justify-center shrink-0">
+                                      <User size={15} />
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                      <p className="text-xs sm:text-sm font-bold text-[#3A2622]">
+                                        Bebas / Mana Saja (Dipilihkan Otomatis)
+                                      </p>
+                                      <p className="text-[11px] text-[#6E5D58]">
+                                        Paling fleksibel — otomatis memilih terapis yang kosong
+                                      </p>
+                                    </div>
+                                  </div>
+                                  {!formData.therapistId && (
+                                    <Check size={16} weight="bold" className="text-[#BE346E] shrink-0" />
+                                  )}
+                                </button>
+                              )}
+
+                              {filteredTherapists.length === 0 ? (
+                                <div className="px-4 py-6 text-center text-xs text-[#6E5D58]">
+                                  Tidak ada terapis dengan nama &ldquo;{therapistSearch}&rdquo;.
+                                </div>
+                              ) : (
+                                filteredTherapists.map((t) => {
+                                  const isSelected = formData.therapistId === String(t.id);
+                                  return (
+                                    <button
+                                      key={t.id}
+                                      type="button"
+                                      role="option"
+                                      aria-selected={isSelected}
+                                      onClick={() => {
+                                        setFormData({ ...formData, therapistId: String(t.id) });
+                                        setIsTherapistDropdownOpen(false);
+                                        setTherapistSearch("");
+                                      }}
+                                      className={`w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors cursor-pointer ${
+                                        isSelected ? "bg-[#F9EBEF]/55" : "hover:bg-[#FAF7F2]"
+                                      }`}
+                                    >
+                                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                                        <div
+                                          className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                                            isSelected
+                                              ? "bg-[#BE346E] text-white"
+                                              : "bg-[#F4EFE8] text-[#3A2622]"
+                                          }`}
+                                        >
+                                          {getInitials(t.name)}
+                                        </div>
+                                        <div className="min-w-0 flex-1">
+                                          <p className="text-xs sm:text-sm font-semibold text-[#3A2622] break-words [overflow-wrap:anywhere]">
+                                            {t.name}
+                                          </p>
+                                          <p className="text-[11px] text-[#6E5D58]">Staf Terapis Mayesha</p>
+                                        </div>
+                                      </div>
+                                      {isSelected && (
+                                        <Check size={16} weight="bold" className="text-[#BE346E] shrink-0" />
+                                      )}
+                                    </button>
+                                  );
+                                })
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                   <p className="text-[10px] text-[#6E5D58] mt-2 leading-relaxed text-left">
                     * Jika memilih terapis tertentu, pemesanan hanya diizinkan bila terapis bersangkutan sedang kosong. Jika memilih &quot;Bebas / Mana Saja&quot;, sistem akan menugaskan terapis yang senggang secara otomatis.
                   </p>
@@ -720,26 +931,33 @@ export default function Booking() {
                               notes: b.notes || "",
                             }))
                           }
-                          className={`p-4 border rounded-2xl cursor-pointer transition-all flex flex-col gap-2 text-left relative ${
+                          className={`p-4 border rounded-2xl cursor-pointer transition-all flex flex-col gap-2 text-left relative min-w-0 overflow-hidden ${
                             isSelected
                               ? "border-[#BE346E] bg-[#F9EBEF]/40 ring-1 ring-[#BE346E] shadow-sm"
                               : "border-[#E8DFD8] hover:border-[#D7C9BE] bg-white"
                           }`}
                         >
-                          <div className="flex items-center gap-2">
-                            <div className="w-8 h-8 rounded-full bg-[#F9EBEF] text-[#BE346E] flex items-center justify-center font-bold text-xs uppercase">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-8 h-8 rounded-full bg-[#F9EBEF] text-[#BE346E] flex items-center justify-center font-bold text-xs uppercase shrink-0">
                               {b.name.substring(0, 2)}
                             </div>
-                            <div>
-                              <h4 className="font-bold text-[#3A2622] text-sm">{b.name}</h4>
-                              <p className="text-[#6E5D58] text-[10px] font-medium">Lahir: {new Date(b.birth_date).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}</p>
+                            <div className="min-w-0 flex-1">
+                              <h4 className="font-bold text-[#3A2622] text-sm truncate" title={b.name}>
+                                {b.name}
+                              </h4>
+                              <p className="text-[#6E5D58] text-[10px] font-medium truncate">
+                                Lahir: {new Date(b.birth_date).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}
+                              </p>
                             </div>
                           </div>
                           <div className="text-xs text-[#6E5D58] font-semibold mt-1">
                             Usia: <span className="text-[#BE346E]">{age} Bulan</span>
                           </div>
                           {b.notes && (
-                            <p className="text-[10px] text-[#6E5D58] italic line-clamp-1 mt-1 border-t border-[#E8DFD8] pt-1">
+                            <p
+                              className="text-[10px] text-[#6E5D58] italic line-clamp-2 break-words [overflow-wrap:anywhere] mt-1 border-t border-[#E8DFD8] pt-1"
+                              title={b.notes}
+                            >
                               Catatan: {b.notes}
                             </p>
                           )}
@@ -752,16 +970,20 @@ export default function Booking() {
                 {babyProfileMode === "manual" && (
                   <div className="grid gap-5">
                     <div>
-                      <label className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider mb-2">Nama Panggilan Anak</label>
+                      <div className="flex items-center justify-between mb-2">
+                        <label className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Nama Panggilan Anak</label>
+                        <span className="text-[11px] text-[#6E5D58] tabular-nums">{formData.babyName.length}/60</span>
+                      </div>
                       <div className="relative">
                         <User className="absolute left-4 top-3.5 text-[#6E5D58]" size={18} />
                         <input
                           type="text"
+                          maxLength={60}
                           placeholder="Contoh: Kenzie"
                           className="input-glass pl-11"
                           value={formData.babyName}
                           onChange={(e) =>
-                            setFormData({ ...formData, babyName: e.target.value.replace(/[^a-zA-Z\s'.-]/g, "") })
+                            setFormData({ ...formData, babyName: e.target.value.replace(/[^a-zA-Z\s'.-]/g, "").slice(0, 60) })
                           }
                         />
                       </div>
@@ -778,9 +1000,13 @@ export default function Booking() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider mb-2">Pesan / Catatan Khusus (Opsional)</label>
+                      <div className="flex items-center justify-between mb-2">
+                        <label className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Pesan / Catatan Khusus (Opsional)</label>
+                        <span className="text-[11px] text-[#6E5D58] tabular-nums">{formData.notes.length}/500</span>
+                      </div>
                       <textarea
                         rows={3}
+                        maxLength={500}
                         placeholder="Misalnya kulit sensitif, alergi minyak tertentu, atau kondisi khusus..."
                         className="input-glass resize-none py-2.5"
                         value={formData.notes}
@@ -795,14 +1021,18 @@ export default function Booking() {
                     <h3 className="font-bold text-[#3A2622] text-sm mb-1 uppercase tracking-wider">Registrasi Profil Anak</h3>
                     <p className="text-xs text-[#6E5D58] mb-2">Data ini akan disimpan permanen agar bisa dipilih lagi di booking selanjutnya.</p>
                     <div>
-                      <label className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider mb-2">Nama Lengkap Anak</label>
+                      <div className="flex items-center justify-between mb-2">
+                        <label className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Nama Lengkap Anak</label>
+                        <span className="text-[11px] text-[#6E5D58] tabular-nums">{newBabyData.name.length}/60</span>
+                      </div>
                       <input
                         type="text"
+                        maxLength={60}
                         placeholder="Contoh: Kenzie"
                         className="input-glass bg-white"
                         value={newBabyData.name}
                         onChange={(e) =>
-                          setNewBabyData({ ...newBabyData, name: e.target.value.replace(/[^a-zA-Z\s'.-]/g, "") })
+                          setNewBabyData({ ...newBabyData, name: e.target.value.replace(/[^a-zA-Z\s'.-]/g, "").slice(0, 60) })
                         }
                         required
                       />
@@ -819,9 +1049,13 @@ export default function Booking() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider mb-2">Pesan / Kondisi Kesehatan Khusus (Opsional)</label>
+                      <div className="flex items-center justify-between mb-2">
+                        <label className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Pesan / Kondisi Kesehatan Khusus (Opsional)</label>
+                        <span className="text-[11px] text-[#6E5D58] tabular-nums">{newBabyData.notes.length}/500</span>
+                      </div>
                       <textarea
                         rows={2}
+                        maxLength={500}
                         placeholder="Misal: Alergi lavender oil, kulit kering..."
                         className="input-glass bg-white resize-none py-2"
                         value={newBabyData.notes}
@@ -873,11 +1107,15 @@ export default function Booking() {
 
                   <textarea
                     rows={3}
+                    maxLength={500}
                     placeholder="Contoh: Jl. Lawu No. 10, Tegalgede, Karanganyar (isi atau bagikan lokasi GPS jika Home Care, kosongkan jika datang ke studio)."
                     className="input-glass w-full resize-none py-2.5 text-sm"
                     value={formData.deliveryAddress}
                     onChange={(e) => setFormData({ ...formData, deliveryAddress: e.target.value })}
                   />
+                  <div className="flex justify-end mt-1">
+                    <span className="text-[11px] text-[#6E5D58] tabular-nums">{formData.deliveryAddress.length}/500</span>
+                  </div>
 
                   {formData.deliveryAddress.includes("https://maps.google.com") && (
                     <div className="mt-2 flex items-center gap-1.5 text-xs text-emerald-600 bg-emerald-50 p-2.5 rounded-xl border border-emerald-100">
@@ -908,14 +1146,16 @@ export default function Booking() {
                   </p>
                 </div>
 
-                <div className="bg-[#F7F3EE] rounded-2xl p-6 border border-[#E8DFD8] flex flex-col gap-4 text-sm">
-                  <div className="flex justify-between border-b border-[#E8DFD8] pb-3">
-                    <span className="text-[#6E5D58] font-medium">Layanan</span>
-                    <span className="font-bold text-[#3A2622]">{selectedService?.name}</span>
+                <div className="bg-[#F7F3EE] rounded-2xl p-5 sm:p-6 border border-[#E8DFD8] flex flex-col gap-4 text-sm min-w-0 overflow-hidden">
+                  <div className="flex items-start justify-between gap-4 border-b border-[#E8DFD8] pb-3">
+                    <span className="text-[#6E5D58] font-medium shrink-0">Layanan</span>
+                    <span className="font-bold text-[#3A2622] text-right min-w-0 break-words [overflow-wrap:anywhere]">
+                      {selectedService?.name}
+                    </span>
                   </div>
-                  <div className="flex justify-between border-b border-[#E8DFD8] pb-3">
-                    <span className="text-[#6E5D58] font-medium">Jadwal Sesi</span>
-                    <span className="font-bold text-[#3A2622]">
+                  <div className="flex items-start justify-between gap-4 border-b border-[#E8DFD8] pb-3">
+                    <span className="text-[#6E5D58] font-medium shrink-0">Jadwal Sesi</span>
+                    <span className="font-bold text-[#3A2622] text-right min-w-0">
                       {new Date(formData.date).toLocaleDateString("id-ID", {
                         day: "numeric",
                         month: "long",
@@ -924,28 +1164,28 @@ export default function Booking() {
                       | {formData.time} WIB
                     </span>
                   </div>
-                  <div className="flex justify-between border-b border-[#E8DFD8] pb-3">
-                    <span className="text-[#6E5D58] font-medium">Terapis</span>
-                    <span className="font-bold text-[#3A2622] font-medium">
+                  <div className="flex items-start justify-between gap-4 border-b border-[#E8DFD8] pb-3">
+                    <span className="text-[#6E5D58] font-medium shrink-0">Terapis</span>
+                    <span className="font-bold text-[#3A2622] text-right min-w-0 break-words [overflow-wrap:anywhere]">
                       {formData.therapistId
                         ? therapists.find((t) => String(t.id) === formData.therapistId)?.name
                         : "Bebas / Otomatis"}
                     </span>
                   </div>
-                  <div className="flex justify-between border-b border-[#E8DFD8] pb-3">
-                    <span className="text-[#6E5D58] font-medium">{isMomTreatment ? 'Untuk' : 'Si Kecil'}</span>
-                    <span className="font-bold text-[#3A2622]">
+                  <div className="flex items-start justify-between gap-4 border-b border-[#E8DFD8] pb-3">
+                    <span className="text-[#6E5D58] font-medium shrink-0">{isMomTreatment ? "Untuk" : "Si Kecil"}</span>
+                    <span className="font-bold text-[#3A2622] text-right min-w-0 break-words [overflow-wrap:anywhere]">
                       {isMomTreatment
-                        ? 'Bunda (Mom Treatment)'
+                        ? "Bunda (Mom Treatment)"
                         : `${formData.babyName} (${formData.babyAge} Bulan)`}
                     </span>
                   </div>
                   {formData.deliveryAddress && (
-                    <div className="flex justify-between border-b border-[#E8DFD8] pb-3">
-                      <span className="text-[#6E5D58] font-medium flex items-center gap-1">
-                        <MapPin size={13} /> Alamat
+                    <div className="flex items-start justify-between gap-4 border-b border-[#E8DFD8] pb-3">
+                      <span className="text-[#6E5D58] font-medium flex items-center gap-1 shrink-0">
+                        <MapPin size={13} className="shrink-0" /> Alamat
                       </span>
-                      <span className="font-semibold text-[#3A2622] text-right max-w-[60%] text-xs leading-relaxed">
+                      <span className="font-semibold text-[#3A2622] text-right min-w-0 max-w-[68%] sm:max-w-[72%] text-xs leading-relaxed break-words [overflow-wrap:anywhere]">
                         {formData.deliveryAddress}
                       </span>
                     </div>

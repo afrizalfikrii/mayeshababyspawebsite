@@ -77,9 +77,9 @@ function RecommendationCard({
       initial={false}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: index * 0.05, duration: 0.3, ease: "easeOut" }}
-      className="glass-card p-5 flex flex-col justify-between"
+      className="glass-card p-5 flex flex-col justify-between min-w-0 overflow-hidden"
     >
-      <div>
+      <div className="min-w-0">
         {/* Header: kategori + match score */}
         <div className="flex items-center justify-between gap-2 mb-3">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6E5D58] truncate">
@@ -87,11 +87,11 @@ function RecommendationCard({
           </span>
 
           {!isColdStart && similarityPct !== null ? (
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2F6B45] bg-[#EDF5F0] px-2.5 py-0.5 rounded-full whitespace-nowrap tabular-nums">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2F6B45] bg-[#EDF5F0] px-2.5 py-0.5 rounded-full whitespace-nowrap tabular-nums shrink-0">
               {similarityPct}% cocok
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#BE346E] bg-[#F9EBEF] px-2.5 py-0.5 rounded-full whitespace-nowrap">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#BE346E] bg-[#F9EBEF] px-2.5 py-0.5 rounded-full whitespace-nowrap shrink-0">
               Populer
             </span>
           )}
@@ -100,11 +100,11 @@ function RecommendationCard({
         {/* Nama & Deskripsi */}
         <h4
           title={service.name}
-          className="font-editorial font-semibold text-[#3A2622] text-lg leading-snug line-clamp-1"
+          className="font-editorial font-semibold text-[#3A2622] text-lg leading-snug line-clamp-1 break-words [overflow-wrap:anywhere]"
         >
           {service.name}
         </h4>
-        <p className="text-xs text-[#6E5D58] mt-1.5 line-clamp-2 leading-relaxed min-h-[2.25rem]">
+        <p className="text-xs text-[#6E5D58] mt-1.5 line-clamp-2 leading-relaxed min-h-[2.25rem] break-words [overflow-wrap:anywhere]">
           {service.description}
         </p>
 

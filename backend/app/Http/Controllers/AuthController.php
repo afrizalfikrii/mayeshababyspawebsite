@@ -147,11 +147,21 @@ class AuthController extends Controller
      */
     public function updateProfile(Request $request): JsonResponse
     {
-        $validated = $request->validate([
-            'name'         => ['sometimes', 'required', 'string', 'max:255'],
-            'phone_number' => ['nullable', 'string', 'max:20'],
-            'address'      => ['nullable', 'string', 'max:1000'],
-        ]);
+        $validated = $request->validate(
+            [
+                'name'         => ['sometimes', 'required', 'string', 'max:80'],
+                'phone_number' => ['sometimes', 'nullable', 'string', 'min:9', 'max:20', 'regex:/^[0-9+\-\s]+$/'],
+                'address'      => ['nullable', 'string', 'max:500'],
+            ],
+            [
+                'name.required'       => 'Nama lengkap wajib diisi.',
+                'name.max'            => 'Nama lengkap maksimal 80 karakter.',
+                'phone_number.min'    => 'Nomor WhatsApp / HP minimal 9 digit.',
+                'phone_number.max'    => 'Nomor WhatsApp / HP maksimal 20 karakter.',
+                'phone_number.regex'  => 'Format nomor WhatsApp / HP hanya boleh berisi angka, spasi, tanda +, atau tanda hubung.',
+                'address.max'         => 'Alamat rumah maksimal 500 karakter.',
+            ]
+        );
 
         /** @var \App\Models\User $user */
         $user = $request->user();
