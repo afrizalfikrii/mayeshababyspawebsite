@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\CheckRole;
+use App\Support\RateLimitMessage;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -78,10 +79,12 @@ return Application::configure(basePath: dirname(__DIR__))
         // Return Indonesian JSON message when rate limit (429) is exceeded
         $exceptions->render(function (ThrottleRequestsException $e, Request $request) {
             if ($request->is('api/*')) {
-                $retryAfter = $e->getHeaders()['Retry-After'] ?? 60;
+                $retryAfter = (int) ($e->getHeaders()['Retry-After'] ?? 60);
+                $waitText = RateLimitMessage::formatWaitDuration($retryAfter);
+
                 return response()->json([
                     'success' => false,
-                    'message' => "Terlalu banyak percobaan. Silakan tunggu {$retryAfter} detik sebelum mencoba kembali.",
+                    'message' => "Terlalu banyak percobaan. Silakan tunggu {$waitText} sebelum mencoba kembali.",
                     'data'    => null,
                 ], 429);
             }

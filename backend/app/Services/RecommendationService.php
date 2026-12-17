@@ -26,33 +26,61 @@ use Illuminate\Support\Collection;
  */
 class RecommendationService
 {
-    // Definisi konstanta kategori (urutan tetap untuk one-hot encoding)
+    // =========================================================================
+    // [TAG 1] KATEGORI LAYANAN (Dimensi 0–2 pada Feature Vector)
+    // =========================================================================
+    // Urutan indeks tetap untuk one-hot encoding:
+    // - [0] baby_and_kids       : Spa & perawatan rutin bayi/anak sehat
+    // - [1] baby_kids_treatment : Terapi keluhan anak & tindakan khusus
+    // - [2] mom_treatment       : Perawatan khusus ibu (hamil, laktasi, nifas, dll.)
     private const CATEGORIES = [
         'baby_and_kids',        // index 0
         'baby_kids_treatment',  // index 1
         'mom_treatment',        // index 2
     ];
 
-    // Jenis strategi cold start yang dipakai pada pemanggilan recommend() terakhir
-    public const COLD_START_AGE_BASED = 'age_based'; // best seller sesuai usia bayi
-    public const COLD_START_GENERAL   = 'general';   // best seller umum (profil anak kosong)
+    // =========================================================================
+    // [TAG 2] STRATEGI COLD START (Pelanggan Baru Tanpa Riwayat)
+    // =========================================================================
+    public const COLD_START_AGE_BASED = 'age_based'; // Best seller disaring sesuai usia anak
+    public const COLD_START_GENERAL   = 'general';   // Best seller umum (jika profil anak kosong)
 
-    /** null = bukan cold start (hasil CBF) */
+    /** null = bukan cold start (menggunakan perhitungan CBF + Cosine Similarity) */
     public ?string $coldStartType = null;
 
-    // Definisi bucket usia dalam bulan (urutan tetap untuk one-hot encoding)
-    // null pada batas atas berarti "dewasa / tak terbatas"
-    // Mitra hanya melayani anak s.d. 5 tahun; layanan dewasa (Mom Treatment) mulai 18 tahun.
+    // =========================================================================
+    // [TAG 3] BUCKET USIA DALAM BULAN (Dimensi 3–6 pada Feature Vector)
+    // =========================================================================
+    // `null` pada batas atas berarti "dewasa / tanpa batas atas".
+    // Anak dilayani s.d. usia 5 tahun (60 bulan); layanan ibu dimulai ≥ 18 tahun (216 bulan).
     private const AGE_BUCKETS = [
-        [0,   12],   // index 0: 0–1 tahun
-        [13,  36],   // index 1: 1–3 tahun
-        [37,  60],   // index 2: 3–5 tahun
-        [216, null], // index 3: dewasa (≥18 tahun)
+        [0,   12],   // index 3: Bayi 0–1 tahun (0–12 bulan)
+        [13,  36],   // index 4: Batita 1–3 tahun (13–36 bulan)
+        [37,  60],   // index 5: Balita 3–5 tahun (37–60 bulan)
+        [216, null], // index 6: Dewasa / Ibu (≥ 18 tahun)
     ];
 
-    // Jumlah dimensi vektor: 3 kategori + 4 usia + 1 harga
-    private const DIMENSIONS = 8;
-    private const PRICE_INDEX = 7;
+    // =========================================================================
+    // [TAG 4] KONFIGURASI DIMENSI VEKTOR (Total 8 Dimensi)
+    // =========================================================================
+    private const DIMENSIONS  = 8; // 3 kategori + 4 bucket usia + 1 harga ternormalisasi
+    private const PRICE_INDEX = 7; // index 7: harga ternormalisasi min-max (0.0 – 1.0)
+
+    // =========================================================================
+    // [TAG 5] TAG KATA KUNCI KLINIS (Business Rule Filtering)
+    // =========================================================================
+    // Tag ini dipakai untuk mengenali kelompok layanan secara klinis agar
+    // rekomendasi CBF tidak hanya mirip secara matematis, tetapi juga aman.
+    private const TAG_ELECTIVE_PROCEDURE = ['tindik'];                               // Tindakan elektif satu kali
+    private const TAG_COMPLAINT_MASSAGE  = ['pijat'];                                // Pijat keluhan (dalam baby_kids_treatment)
+    private const TAG_CORE_RECOVERY      = ['uap', 'nebulizer', 'sinar', 'infrared']; // Terapi pemulihan utama pasca-keluhan
+    private const TAG_SUPPORT_RECOVERY   = ['tapping'];                              // Terapi pemulihan pendukung tambahan
+    private const TAG_NON_THERAPY        = ['tindik', 'potong kuku'];                // Tindakan non-terapi (grooming/elektif)
+
+    // Tag khusus fase maternal (dalam kategori mom_treatment):
+    private const TAG_MOM_POSTPARTUM     = ['laktasi', 'nifas'];                     // Fase menyusui / pascamelahirkan
+    private const TAG_MOM_PRENATAL       = ['hamil'];                                // Fase kehamilan (prenatal)
+    private const TAG_MOM_BODY_MASSAGE   = ['pijat', 'mom spa'];                     // Pijat tubuh ibu (hindari pengulangan berlebih)
 
     /**
      * Bangun feature vector 8 dimensi untuk sebuah layanan.
@@ -182,7 +210,7 @@ class RecommendationService
     {
         $this->coldStartType = null;
 
-        // Riwayat reservasi yang sudah selesai atau dikonfirmasi
+        // ── TAHAP 1: Ambil Riwayat Reservasi Valid (Confirmed / Completed) ───
         $history = $user->reservations()
             ->whereIn('status', [
                 Reservation::STATUS_CONFIRMED,
@@ -191,27 +219,24 @@ class RecommendationService
             ->with('service')
             ->get();
 
-        // ── Cold Start: Belum ada riwayat ────────────────────────────────────
+        // ── TAHAP 2: Penanganan Cold Start (Pelanggan Belum Punya Riwayat) ───
         if ($history->isEmpty()) {
             return $this->fallbackPopularServices($user, $topN);
         }
 
-        // ── Ambil semua layanan aktif ─────────────────────────────────────────
+        // ── TAHAP 3: Persiapan Kandidat & Rentang Normalisasi Harga ──────────
         $allServices = Service::active()->get();
 
-        // Hitung rentang harga global untuk normalisasi
+        // Rentang harga global seluruh layanan aktif untuk normalisasi min-max (dimensi ke-8)
         $maxPrice = (float) $allServices->max('price');
         $minPrice = (float) $allServices->min('price');
 
-        // ID layanan yang sudah pernah dipesan (kandidat dikecualikan)
+        // Filter 3a: Kecualikan layanan yang sudah pernah dipesan pelanggan ini
         $bookedServiceIds = $history->pluck('service_id')->unique()->toArray();
+        $candidates       = $allServices->whereNotIn('id', $bookedServiceIds)->values();
 
-        // Kandidat: layanan aktif yang BELUM pernah dipesan oleh pelanggan ini
-        $candidates = $allServices->whereNotIn('id', $bookedServiceIds)->values();
-
-        // Filter kelayakan usia kandidat berdasarkan profil anak (jika tersedia)
-        // agar layanan bayi/anak yang tidak lagi sesuai usia anak (mis. 0–1 bln untuk bayi 6 bln)
-        // tidak ikut direkomendasikan; layanan Mom Treatment tetap dipertahankan.
+        // Filter 3b: Filter Kesesuaian Usia Anak (berdasarkan tanggal lahir pada profil anak)
+        // Layanan anak yang usianya tidak masuk rentang disaring; layanan ibu tetap disertakan.
         $babyAges = $this->getUserBabyAges($user);
         if ($babyAges->isNotEmpty()) {
             $eligibleCandidates = $candidates->filter(function (Service $service) use ($babyAges) {
@@ -240,17 +265,15 @@ class RecommendationService
             }
         }
 
-        // Filter aturan klinis mitra: pasca terapi keluhan/sakit, hindari menawarkan
-        // pijat keluhan lain atau tindakan khusus (seperti Tindik) dan fokuskan pada
-        // terapi pendukung pemulihan (Sinar / Infrared, Uap / Nebulizer, Nebulizer + Infrared).
+        // Filter 3c: Business Rule Filtering (4 Aturan Klinis Mitra Mayesha Baby Spa)
         $candidates = $this->applyClinicalDomainFilter($candidates, $history, $topN);
 
-        // ── Profil pelanggan ──────────────────────────────────────────────────
+        // ── TAHAP 4: Bangun Vektor Profil Pelanggan (Rata-Rata Vektor Riwayat) ──
         $customerProfile = $this->buildCustomerProfile($history, $maxPrice, $minPrice);
 
-        // ── Hitung similarity & urutkan ───────────────────────────────────────
+        // ── TAHAP 5: Hitung Cosine Similarity & Ambil Top-N Layanan Terbaik ──
         $scored = $candidates->map(function (Service $service) use ($customerProfile, $maxPrice, $minPrice) {
-            $serviceVector           = $this->buildFeatureVector($service, $maxPrice, $minPrice);
+            $serviceVector             = $this->buildFeatureVector($service, $maxPrice, $minPrice);
             $service->similarity_score = $this->cosineSimilarity($customerProfile, $serviceVector);
             return $service;
         });
@@ -262,19 +285,18 @@ class RecommendationService
     }
 
     /**
-     * Saring kandidat berdasarkan aturan klinis mitra (Mayesha Baby Spa):
-     * - Tindakan elektif sekali pakai (seperti Tindik) tidak disarankan otomatis pada
-     *   rekomendasi rutin spa/terapi selama kandidat lain masih mencukupi.
-     * - Untuk layanan ibu (Mom Treatment): pasca Pijat Laktasi / Nifas, hindari
-     *   menawarkan Pijat Hamil serta pijat tubuh berulang sehingga perawatan pelengkap
-     *   (Hidroterapi, Bekam, Totok Wajah) tampil sesuai arahan mitra.
-     * - Untuk layanan anak: jika sesi terakhir adalah pijat keluhan/sakit (mis. Pijat
-     *   Batuk Pilek, Pijat Nafsu Makan), fokuskan ke terapi pemulihan (Sinar, Uap, Nebulizer).
-     *   Jika pelanggan sehat tanpa riwayat keluhan, hindari layanan anak sakit.
+     * Penyaringan Berbasis Aturan Klinis Mitra (Business Rule Filtering).
+     *
+     * Terdiri dari 4 aturan utama hasil validasi dengan mitra (Bidan Mayesha Baby Spa):
+     * [ATURAN 1] Kecualikan tindakan elektif satu kali (tag: TAG_ELECTIVE_PROCEDURE -> Tindik).
+     * [ATURAN 2] Penyesuaian fase maternal (ibu hamil vs pascamelahirkan/menyusui).
+     * [ATURAN 3] Riwayat bayi sehat (tanpa keluhan) -> kecualikan layanan terapi keluhan & pemulihan.
+     * [ATURAN 4] Sesi terakhir berupa terapi keluhan -> prioritaskan layanan pemulihan (Sinar/Uap/Nebulizer);
+     *            jika sudah kembali spa rutin -> kecualikan pengulangan pijat keluhan & non-terapi.
      */
     private function applyClinicalDomainFilter(Collection $candidates, Collection $history, int $topN): Collection
     {
-        // Kecualikan tindakan elektif khusus (Tindik) dari rekomendasi rutin spa/terapi
+        // [ATURAN 1] Kecualikan layanan elektif satu kali (Tindik) selama kandidat lain ≥ Top-N
         $withoutElective = $candidates
             ->reject(fn(Service $s) => $this->isElectiveOneTimeProcedure($s))
             ->values();
@@ -282,6 +304,7 @@ class RecommendationService
             $candidates = $withoutElective;
         }
 
+        // Cari reservasi paling akhir secara kronologis (tanggal, jam, lalu ID)
         $latestReservation = $history
             ->filter(fn(Reservation $res) => $res->service !== null)
             ->sortByDesc(fn(Reservation $res) => sprintf(
@@ -292,16 +315,17 @@ class RecommendationService
             ))
             ->first();
 
+        // [ATURAN 2] Saring kesesuaian fase perawatan ibu (Mom Treatment)
         $candidates = $this->applyMaternalClinicalFilter($candidates, $latestReservation?->service, $history, $topN);
 
+        // Cek apakah pelanggan pernah memesan pijat keluhan anak (tag: TAG_COMPLAINT_MASSAGE)
         $hasTherapeuticComplaintHistory = $history->contains(
             fn(Reservation $res) => $res->service && $this->isTherapeuticComplaintMassage($res->service)
         );
 
+        // [ATURAN 3] Pelanggan tanpa riwayat keluhan sakit (murni spa/relaksasi rutin)
         if (! $hasTherapeuticComplaintHistory) {
-            // Pelanggan tanpa riwayat keluhan sakit (murni spa/relaksasi rutin):
-            // hindari menyarankan layanan anak sakit (pijat keluhan & uap/nebulizer/infrared)
-            // selama kandidat sehat/umum (baby_and_kids, mom_treatment, Potong Kuku, Tapping) mencukupi.
+            // Singkirkan pijat keluhan & terapi pemulihan inti agar bayi sehat hanya ditawari spa sehat/rutin
             $wellnessCandidates = $candidates
                 ->reject(fn(Service $s) => $this->isTherapeuticComplaintMassage($s) || $this->isCoreRecoveryTherapy($s))
                 ->values();
@@ -310,6 +334,7 @@ class RecommendationService
                 return $wellnessCandidates;
             }
 
+            // Fallback ringan jika kandidat sehat terbatas: minimal kecualikan pijat keluhan
             $withoutComplaintMassage = $candidates
                 ->reject(fn(Service $s) => $this->isTherapeuticComplaintMassage($s))
                 ->values();
@@ -317,12 +342,13 @@ class RecommendationService
             return $withoutComplaintMassage->count() >= $topN ? $withoutComplaintMassage : $candidates;
         }
 
+        // [ATURAN 4] Pelanggan memiliki riwayat keluhan -> cek kondisi sesi paling terakhir
         $isLatestTherapeuticComplaint = $latestReservation?->service
             ? $this->isTherapeuticComplaintMassage($latestReservation->service)
             : false;
 
         if ($isLatestTherapeuticComplaint) {
-            // Sesi terakhir masih keluhan/sakit → prioritaskan Sinar, Uap, Nebulizer
+            // 4a. Sesi terakhir masih terapi keluhan -> fokus ke pemulihan inti (Sinar / Uap / Nebulizer)
             $coreRecoveryCandidates = $candidates
                 ->filter(fn(Service $s) => $this->isCoreRecoveryTherapy($s))
                 ->values();
@@ -331,6 +357,7 @@ class RecommendationService
                 return $coreRecoveryCandidates;
             }
 
+            // 4b. Jika pemulihan inti kurang dari Top-N, sertakan pemulihan pendukung (Tapping)
             $recoveryCandidates = $candidates
                 ->filter(fn(Service $s) => $this->isRecoverySupportTherapy($s))
                 ->values();
@@ -340,8 +367,7 @@ class RecommendationService
             }
         }
 
-        // Sesi terakhir sudah spa rutin (sembuh), atau fallback terapi → kecualikan
-        // pijat keluhan berulang & tindakan non-terapi (Tindik / Potong Kuku)
+        // 4c. Sesi terakhir sudah spa rutin (sembuh) -> kecualikan pijat keluhan & tindakan non-terapi
         $safeCandidates = $candidates
             ->reject(fn(Service $s) => $this->isTherapeuticComplaintMassage($s) || $this->isNonTherapyProcedure($s))
             ->values();
@@ -350,11 +376,13 @@ class RecommendationService
     }
 
     /**
-     * Aturan klinis fase maternal (Mom Treatment):
-     * - Setelah Pijat Laktasi / Pijat Nifas (ibu menyusui / pascamelahirkan), tidak cocok
-     *   ditawarkan Pijat Hamil maupun pijat tubuh berulang; arahkan ke layanan pelengkap
-     *   seperti Hidroterapi, Bekam, dan Totok Wajah.
-     * - Setelah Pijat Hamil, hindari menawarkan Pijat Nifas.
+     * [ATURAN 2] Penyaringan Fase Maternal (Kategori: mom_treatment).
+     *
+     * - Fase Pascamelahirkan / Menyusui (TAG_MOM_POSTPARTUM: Laktasi, Nifas):
+     *   Utamakan perawatan pelengkap non-pijat tubuh (Hidroterapi, Bekam, Totok Wajah),
+     *   atau minimal kecualikan Pijat Hamil (TAG_MOM_PRENATAL).
+     * - Fase Hamil (TAG_MOM_PRENATAL: Hamil):
+     *   Kecualikan Pijat Nifas agar sesuai kondisi kehamilan.
      */
     private function applyMaternalClinicalFilter(Collection $candidates, ?Service $latestService, Collection $history, int $topN): Collection
     {
@@ -366,41 +394,43 @@ class RecommendationService
             return $candidates;
         }
 
-        $latestName = mb_strtolower($latestService->name);
-        $isPostpartumOrLactation = str_contains($latestName, 'laktasi') || str_contains($latestName, 'nifas');
-        $isPrenatal = str_contains($latestName, 'hamil');
+        $isPostpartumOrLactation = $this->serviceHasAnyTag($latestService, self::TAG_MOM_POSTPARTUM);
+        $isPrenatal              = $this->serviceHasAnyTag($latestService, self::TAG_MOM_PRENATAL);
 
         $momCandidates = $candidates->filter(fn(Service $s) => $s->category === 'mom_treatment');
 
         if ($isPostpartumOrLactation) {
-            // 1. Utamakan perawatan pelengkap non-pijat tubuh (Hidroterapi, Bekam, Totok Wajah)
-            $complementaryMom = $momCandidates->reject(function (Service $s) {
-                $n = mb_strtolower($s->name);
-                return str_contains($n, 'pijat') || str_contains($n, 'mom spa');
-            });
+            // Prioritas 1: Perawatan pelengkap selain pijat tubuh berulang (Hidroterapi, Bekam, Totok Wajah)
+            $complementaryMom = $momCandidates->reject(
+                fn(Service $s) => $this->serviceHasAnyTag($s, self::TAG_MOM_BODY_MASSAGE)
+            );
 
             if ($complementaryMom->count() >= $topN) {
-                return $candidates->reject(function (Service $s) {
-                    if ($s->category !== 'mom_treatment') {
-                        return false;
-                    }
-                    $n = mb_strtolower($s->name);
-                    return str_contains($n, 'pijat') || str_contains($n, 'mom spa');
-                })->values();
+                return $candidates->reject(
+                    fn(Service $s) => $s->category === 'mom_treatment'
+                        && $this->serviceHasAnyTag($s, self::TAG_MOM_BODY_MASSAGE)
+                )->values();
             }
 
-            // 2. Fallback minimal: kecualikan Pijat Hamil karena tidak sesuai fase pascamelahirkan
-            $withoutPrenatal = $momCandidates->reject(fn(Service $s) => str_contains(mb_strtolower($s->name), 'hamil'));
+            // Prioritas 2 (Fallback minimal): Kecualikan Pijat Hamil pada ibu pascamelahirkan
+            $withoutPrenatal = $momCandidates->reject(
+                fn(Service $s) => $this->serviceHasAnyTag($s, self::TAG_MOM_PRENATAL)
+            );
             if ($withoutPrenatal->count() >= $topN) {
                 return $candidates->reject(
-                    fn(Service $s) => $s->category === 'mom_treatment' && str_contains(mb_strtolower($s->name), 'hamil')
+                    fn(Service $s) => $s->category === 'mom_treatment'
+                        && $this->serviceHasAnyTag($s, self::TAG_MOM_PRENATAL)
                 )->values();
             }
         } elseif ($isPrenatal) {
-            $withoutPostpartum = $momCandidates->reject(fn(Service $s) => str_contains(mb_strtolower($s->name), 'nifas'));
+            // Kecualikan Pijat Nifas jika sesi terakhir ibu adalah Pijat Hamil
+            $withoutPostpartum = $momCandidates->reject(
+                fn(Service $s) => $this->serviceHasAnyTag($s, ['nifas'])
+            );
             if ($withoutPostpartum->count() >= $topN) {
                 return $candidates->reject(
-                    fn(Service $s) => $s->category === 'mom_treatment' && str_contains(mb_strtolower($s->name), 'nifas')
+                    fn(Service $s) => $s->category === 'mom_treatment'
+                        && $this->serviceHasAnyTag($s, ['nifas'])
                 )->values();
             }
         }
@@ -408,56 +438,60 @@ class RecommendationService
         return $candidates;
     }
 
-    private function isElectiveOneTimeProcedure(Service $service): bool
+    // =========================================================================
+    // [HELPER PENANDA / TAGGER LAYANAN KLINIS]
+    // =========================================================================
+
+    /** Cek apakah nama layanan mengandung salah satu tag kata kunci (case-insensitive). */
+    private function serviceHasAnyTag(Service $service, array $tags): bool
     {
-        return str_contains(mb_strtolower($service->name), 'tindik');
-    }
-
-    private function isTherapeuticComplaintMassage(Service $service): bool
-    {
-        if ($service->category !== 'baby_kids_treatment') {
-            return false;
-        }
-
-        return str_contains(mb_strtolower($service->name), 'pijat');
-    }
-
-    private function isCoreRecoveryTherapy(Service $service): bool
-    {
-        if ($service->category !== 'baby_kids_treatment') {
-            return false;
-        }
-
         $name = mb_strtolower($service->name);
 
-        return str_contains($name, 'uap')
-            || str_contains($name, 'nebulizer')
-            || str_contains($name, 'sinar')
-            || str_contains($name, 'infrared');
+        foreach ($tags as $tag) {
+            if (str_contains($name, $tag)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
+    /** [Tag: Elektif Khusus] Contoh: Tindik (prosedur satu kali, bukan spa rutin). */
+    private function isElectiveOneTimeProcedure(Service $service): bool
+    {
+        return $this->serviceHasAnyTag($service, self::TAG_ELECTIVE_PROCEDURE);
+    }
+
+    /** [Tag: Terapi Keluhan Anak] Kategori `baby_kids_treatment` + kata kunci pijat (Batuk Pilek, Sembelit, dll.). */
+    private function isTherapeuticComplaintMassage(Service $service): bool
+    {
+        return $service->category === 'baby_kids_treatment'
+            && $this->serviceHasAnyTag($service, self::TAG_COMPLAINT_MASSAGE);
+    }
+
+    /** [Tag: Pemulihan Inti] Kategori `baby_kids_treatment` -> Uap / Nebulizer, Sinar / Infrared, Nebulizer + Infrared. */
+    private function isCoreRecoveryTherapy(Service $service): bool
+    {
+        return $service->category === 'baby_kids_treatment'
+            && $this->serviceHasAnyTag($service, self::TAG_CORE_RECOVERY);
+    }
+
+    /** [Tag: Pemulihan Pendukung] Gabungan Pemulihan Inti + Tapping (fallback jika pemulihan inti < Top-N). */
     private function isRecoverySupportTherapy(Service $service): bool
     {
         if ($this->isCoreRecoveryTherapy($service)) {
             return true;
         }
 
-        if ($service->category !== 'baby_kids_treatment') {
-            return false;
-        }
-
-        return str_contains(mb_strtolower($service->name), 'tapping');
+        return $service->category === 'baby_kids_treatment'
+            && $this->serviceHasAnyTag($service, self::TAG_SUPPORT_RECOVERY);
     }
 
+    /** [Tag: Non-Terapi Anak] Kategori `baby_kids_treatment` -> Tindik & Potong Kuku. */
     private function isNonTherapyProcedure(Service $service): bool
     {
-        if ($service->category !== 'baby_kids_treatment') {
-            return false;
-        }
-
-        $name = mb_strtolower($service->name);
-
-        return str_contains($name, 'tindik') || str_contains($name, 'potong kuku');
+        return $service->category === 'baby_kids_treatment'
+            && $this->serviceHasAnyTag($service, self::TAG_NON_THERAPY);
     }
 
     /**

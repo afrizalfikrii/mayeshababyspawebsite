@@ -120,6 +120,8 @@ export interface RegisterPayload {
   password: string;
   password_confirmation: string;
   phone_number: string;
+  cf_turnstile_response?: string;
+  website?: string;
 }
 
 export interface LoginPayload {

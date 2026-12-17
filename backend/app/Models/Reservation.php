@@ -6,6 +6,31 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * Model data reservasi layanan Mayesha Baby Spa.
+ *
+ * @property int $id
+ * @property string $booking_code
+ * @property int $user_id
+ * @property int $service_id
+ * @property \Illuminate\Support\Carbon|null $reservation_date
+ * @property string|null $start_time
+ * @property string|null $end_time
+ * @property string|float $total_price
+ * @property string|null $payment_proof_path
+ * @property string $status
+ * @property \Illuminate\Support\Carbon|null $expires_at
+ * @property string|null $baby_name
+ * @property int|null $baby_age
+ * @property string|null $notes
+ * @property string|null $delivery_address
+ * @property int|null $therapist_id
+ * @property int|null $baby_id
+ * @property-read \App\Models\User $user
+ * @property-read \App\Models\Service|null $service
+ * @property-read \App\Models\Therapist|null $therapist
+ * @property-read \App\Models\Baby|null $baby
+ */
 class Reservation extends Model
 {
     use HasFactory;

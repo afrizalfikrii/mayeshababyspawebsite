@@ -9,16 +9,23 @@ import {
   CircleNotch as Loader2,
   Eye,
   EyeSlash as EyeOff,
+  WarningCircle as AlertCircle,
 } from "@phosphor-icons/react";
 import { toast } from "sonner";
+import TurnstileWidget from "@/components/TurnstileWidget";
 import { useAuth } from "@/context/AuthContext";
 import type { LoginPayload, RegisterPayload } from "@/types/api.types";
+
+const TURNSTILE_SITE_KEY = (import.meta.env.VITE_TURNSTILE_SITE_KEY ?? "").trim();
 
 export default function Auth() {
   const [isLogin, setIsLogin] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showPasswordConfirmation, setShowPasswordConfirmation] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetCount, setTurnstileResetCount] = useState(0);
+  const [rateLimitMessage, setRateLimitMessage] = useState<string | null>(null);
   const { login, register, user } = useAuth();
   const navigate = useNavigate();
 
@@ -29,6 +36,7 @@ export default function Auth() {
     phone_number: "",
     password: "",
     password_confirmation: "",
+    website: "",
   });
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -38,6 +46,7 @@ export default function Auth() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isLoading) return;
+    setRateLimitMessage(null);
     setIsLoading(true);
 
     try {
@@ -56,12 +65,18 @@ export default function Auth() {
           toast.error("Konfirmasi kata sandi tidak cocok.");
           return;
         }
+        if (TURNSTILE_SITE_KEY && !turnstileToken) {
+          toast.error("Silakan selesaikan verifikasi keamanan (Turnstile) terlebih dahulu.");
+          return;
+        }
         const payload: RegisterPayload = {
           name: form.name,
           email: form.email,
           phone_number: form.phone_number.trim(),
           password: form.password,
           password_confirmation: form.password_confirmation,
+          website: form.website,
+          ...(turnstileToken ? { cf_turnstile_response: turnstileToken } : {}),
         };
         const newUser = await register(payload);
         toast.success("Pendaftaran berhasil. Selamat datang di Mayesha Baby Spa.");
@@ -69,9 +84,27 @@ export default function Auth() {
         navigate(destination, { replace: true });
       }
     } catch (error: unknown) {
-      const err = error as { response?: { data?: { message?: string; data?: Record<string, string[]> } } };
+      const err = error as {
+        response?: { status?: number; data?: { message?: string; data?: Record<string, string[]> } };
+      };
+      const status = err?.response?.status;
       const msg = err?.response?.data?.message ?? "Terjadi kesalahan, coba lagi.";
       const validationErrors = err?.response?.data?.data;
+
+      if (!isLogin && TURNSTILE_SITE_KEY) {
+        setTurnstileToken("");
+        setTurnstileResetCount((prev) => prev + 1);
+      }
+
+      if (status === 429) {
+        const friendlyRateLimit =
+          msg && msg !== "Terjadi kesalahan, coba lagi."
+            ? msg
+            : "Terlalu banyak percobaan dalam waktu singkat. Silakan tunggu beberapa menit sebelum mencoba lagi.";
+        setRateLimitMessage(friendlyRateLimit);
+        toast.error(friendlyRateLimit);
+        return;
+      }
 
       const translateErrorMessage = (text: string) => {
         if (/provided credentials are incorrect/i.test(text) || /invalid credentials/i.test(text)) {
@@ -92,6 +125,9 @@ export default function Auth() {
         if (/email field must be a valid email/i.test(text)) {
           return "Format alamat email tidak valid.";
         }
+        if (/turnstile/i.test(text)) {
+          return "Verifikasi keamanan gagal atau kedaluwarsa. Silakan centang ulang kotak verifikasi.";
+        }
         return text;
       };
 
@@ -109,7 +145,10 @@ export default function Auth() {
     setIsLogin((v) => (typeof nextLogin === "boolean" ? nextLogin : !v));
     setShowPassword(false);
     setShowPasswordConfirmation(false);
-    setForm({ name: "", email: "", phone_number: "", password: "", password_confirmation: "" });
+    setTurnstileToken("");
+    setTurnstileResetCount((prev) => prev + 1);
+    setRateLimitMessage(null);
+    setForm({ name: "", email: "", phone_number: "", password: "", password_confirmation: "", website: "" });
   };
 
   return (
@@ -334,31 +373,73 @@ export default function Auth() {
             </div>
 
             {!isLogin && (
-              <div>
-                <label className="block text-xs font-semibold text-[#3A2622] mb-1.5">
-                  Konfirmasi Kata Sandi
-                </label>
-                <div className="relative">
-                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6E5D58] z-10 pointer-events-none" size={17} />
-                  <input
-                    name="password_confirmation"
-                    type={showPasswordConfirmation ? "text" : "password"}
-                    placeholder="Ulangi kata sandi"
-                    className="input-glass pl-11 pr-11"
-                    value={form.password_confirmation}
-                    onChange={handleChange}
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPasswordConfirmation((prev) => !prev)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 z-10 w-9 h-9 inline-flex items-center justify-center rounded-full text-[#6E5D58] hover:text-[#BE346E] transition-colors cursor-pointer"
-                    title={showPasswordConfirmation ? "Sembunyikan konfirmasi kata sandi" : "Tampilkan konfirmasi kata sandi"}
-                    aria-label={showPasswordConfirmation ? "Sembunyikan konfirmasi kata sandi" : "Tampilkan konfirmasi kata sandi"}
-                  >
-                    {showPasswordConfirmation ? <EyeOff size={17} /> : <Eye size={17} />}
-                  </button>
+              <>
+                <div>
+                  <label className="block text-xs font-semibold text-[#3A2622] mb-1.5">
+                    Konfirmasi Kata Sandi
+                  </label>
+                  <div className="relative">
+                    <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6E5D58] z-10 pointer-events-none" size={17} />
+                    <input
+                      name="password_confirmation"
+                      type={showPasswordConfirmation ? "text" : "password"}
+                      placeholder="Ulangi kata sandi"
+                      className="input-glass pl-11 pr-11"
+                      value={form.password_confirmation}
+                      onChange={handleChange}
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPasswordConfirmation((prev) => !prev)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 z-10 w-9 h-9 inline-flex items-center justify-center rounded-full text-[#6E5D58] hover:text-[#BE346E] transition-colors cursor-pointer"
+                      title={showPasswordConfirmation ? "Sembunyikan konfirmasi kata sandi" : "Tampilkan konfirmasi kata sandi"}
+                      aria-label={showPasswordConfirmation ? "Sembunyikan konfirmasi kata sandi" : "Tampilkan konfirmasi kata sandi"}
+                    >
+                      {showPasswordConfirmation ? <EyeOff size={17} /> : <Eye size={17} />}
+                    </button>
+                  </div>
                 </div>
+
+                {/* Honeypot anti-spam (hidden visually & from keyboard/autofill, attracts automated bots) */}
+                <div
+                  aria-hidden="true"
+                  className="absolute -left-[9999px] top-auto w-px h-px overflow-hidden opacity-0 pointer-events-none"
+                >
+                  <label htmlFor="hp-website">Website</label>
+                  <input
+                    id="hp-website"
+                    name="website"
+                    type="text"
+                    tabIndex={-1}
+                    autoComplete="new-password"
+                    value={form.website}
+                    onChange={handleChange}
+                  />
+                </div>
+
+                {TURNSTILE_SITE_KEY && (
+                  <TurnstileWidget
+                    siteKey={TURNSTILE_SITE_KEY}
+                    resetTrigger={turnstileResetCount}
+                    onSuccess={(token) => setTurnstileToken(token)}
+                    onExpire={() => setTurnstileToken("")}
+                    onError={() => {
+                      setTurnstileToken("");
+                      toast.error("Widget verifikasi keamanan gagal dimuat. Silakan muat ulang halaman.");
+                    }}
+                  />
+                )}
+              </>
+            )}
+
+            {rateLimitMessage && (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/90 px-3.5 py-2.5 text-xs text-amber-900"
+              >
+                <AlertCircle size={16} className="mt-0.5 shrink-0 text-amber-600" />
+                <span>{rateLimitMessage}</span>
               </div>
             )}
 

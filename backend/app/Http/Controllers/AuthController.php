@@ -6,6 +6,8 @@ use App\Http\Requests\LoginRequest;
 use App\Http\Requests\RegisterRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\Services\TurnstileService;
+use App\Support\RateLimitMessage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -20,8 +22,18 @@ class AuthController extends Controller
     /**
      * Register a new customer account.
      */
-    public function register(RegisterRequest $request): JsonResponse
+    public function register(RegisterRequest $request, TurnstileService $turnstile): JsonResponse
     {
+        if (! $turnstile->verify($request->input('cf_turnstile_response'), $request->ip())) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Verifikasi keamanan gagal atau kedaluwarsa. Silakan selesaikan verifikasi ulang.',
+                'data'    => [
+                    'cf_turnstile_response' => ['Verifikasi keamanan gagal atau kedaluwarsa. Silakan coba lagi.'],
+                ],
+            ], 422);
+        }
+
         try {
             $user = User::create([
                 'name'         => $request->name,
@@ -54,27 +66,27 @@ class AuthController extends Controller
 
     /**
      * Login and return a Sanctum token.
-     * Protected by per-account + IP rate limiting (max 5 failed attempts per minute).
+     * Protected by per-account + IP rate limiting (max 5 failed attempts per 5 minutes).
      */
     public function login(LoginRequest $request): JsonResponse
     {
         $throttleKey = Str::transliterate(Str::lower($request->input('email')) . '|' . $request->ip());
 
         if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
-            $seconds = RateLimiter::availableIn($throttleKey);
+            $waitText = RateLimitMessage::formatWaitDuration(RateLimiter::availableIn($throttleKey));
 
             return response()->json([
                 'success' => false,
-                'message' => "Terlalu banyak percobaan masuk yang gagal. Silakan tunggu {$seconds} detik sebelum mencoba kembali.",
+                'message' => "Terlalu banyak percobaan masuk yang gagal. Silakan tunggu {$waitText} sebelum mencoba kembali.",
                 'data'    => [
-                    'email' => ["Terlalu banyak percobaan masuk. Coba lagi dalam {$seconds} detik."],
+                    'email' => ["Terlalu banyak percobaan masuk yang gagal. Coba lagi dalam {$waitText}."],
                 ],
             ], 429);
         }
 
         try {
             if (! Auth::attempt($request->only('email', 'password'))) {
-                RateLimiter::hit($throttleKey, 60);
+                RateLimiter::hit($throttleKey, 300);
 
                 throw ValidationException::withMessages([
                     'email' => ['Email atau kata sandi yang Anda masukkan salah.'],
