@@ -19,7 +19,14 @@ return [
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => array_filter(array_map('trim', explode(',', env('FRONTEND_URL', '*')))),
+    'allowed_origins' => (static function (): array {
+        $origins = array_values(array_filter(
+            array_map('trim', explode(',', (string) env('FRONTEND_URL', 'https://mayeshababyspa.my.id'))),
+            fn (string $origin): bool => $origin !== '' && $origin !== '*'
+        ));
+
+        return $origins !== [] ? $origins : ['https://mayeshababyspa.my.id'];
+    })(),
 
     'allowed_origins_patterns' => [],
 

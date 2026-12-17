@@ -39,7 +39,7 @@ class SupabaseStorageService
             return null;
         }
 
-        $extension = $file->getClientOriginalExtension() ?: 'jpg';
+        $extension = $file->extension() ?: 'jpg';
         $filename  = Str::random(40) . '.' . $extension;
         $path      = $folder ? trim($folder, '/') . '/' . $filename : $filename;
 

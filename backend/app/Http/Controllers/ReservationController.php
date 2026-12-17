@@ -8,7 +8,6 @@ use App\Http\Resources\ReservationResource;
 use App\Models\Reservation;
 use App\Models\Service;
 use App\Models\Therapist;
-use App\Services\SupabaseStorageService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,6 +16,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class ReservationController extends Controller
 {
@@ -357,26 +357,17 @@ class ReservationController extends Controller
                 ], 422);
             }
 
-            // Delete old proof file if it exists
-            if ($reservation->payment_proof_path) {
-                if (str_starts_with($reservation->payment_proof_path, 'http')) {
-                    app(SupabaseStorageService::class)->delete($reservation->payment_proof_path);
-                } else {
-                    Storage::disk('public')->delete($reservation->payment_proof_path);
-                }
+            // Hapus bukti lama jika ada (cek disk privat local maupun disk public lama)
+            if ($reservation->payment_proof_path && ! str_starts_with($reservation->payment_proof_path, 'http')) {
+                Storage::disk('local')->delete($reservation->payment_proof_path);
+                Storage::disk('public')->delete($reservation->payment_proof_path);
             }
 
-            // Upload to Supabase Storage if configured, otherwise fallback to local public disk
-            $supabase = app(SupabaseStorageService::class);
-            $path = null;
-
-            if ($supabase->isConfigured()) {
-                $path = $supabase->upload($request->file('payment_proof'));
-            }
-
-            if (!$path) {
-                $path = $request->file('payment_proof')->store('payment-proofs', 'public');
-            }
+            // Simpan bukti transfer QRIS di disk privat (storage/app/private) menggunakan ekstensi MIME asli
+            $file = $request->file('payment_proof');
+            $mimeExtension = $file->extension() ?: 'jpg';
+            $filename = Str::random(40) . '.' . $mimeExtension;
+            $path = $file->storeAs('payment-proofs', $filename, 'local');
 
             $reservation->update([
                 'payment_proof_path' => $path,
@@ -397,6 +388,61 @@ class ReservationController extends Controller
                 'data' => null,
             ], 500);
         }
+    }
+
+    /**
+     * Stream private QRIS payment proof image/PDF via temporary signed URL.
+     * GET /api/reservations/{reservation}/payment-proof/{filename?}
+     */
+    public function showPaymentProof(
+        Request $request,
+        Reservation $reservation,
+        ?string $filename = null
+    ): BinaryFileResponse|JsonResponse {
+        $proofPath = $reservation->payment_proof_path;
+
+        if (! $proofPath || str_starts_with($proofPath, 'http')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Bukti pembayaran tidak ditemukan.',
+                'data'    => null,
+            ], 404);
+        }
+
+        $safeBasename = basename($proofPath);
+        if ($filename !== null && $filename !== $safeBasename) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Bukti pembayaran tidak ditemukan.',
+                'data'    => null,
+            ], 404);
+        }
+
+        $disk = null;
+        if (Storage::disk('local')->exists($proofPath)) {
+            $disk = Storage::disk('local');
+        } elseif (Storage::disk('public')->exists($proofPath)) {
+            // Kompatibilitas mundur sementara untuk file bukti lama di storage/app/public
+            $disk = Storage::disk('public');
+        }
+
+        if (! $disk) {
+            return response()->json([
+                'success' => false,
+                'message' => 'File bukti pembayaran tidak ditemukan di server.',
+                'data'    => null,
+            ], 404);
+        }
+
+        $fullPath = $disk->path($proofPath);
+        $mimeType = $disk->mimeType($proofPath) ?: 'application/octet-stream';
+
+        return response()->file($fullPath, [
+            'Content-Type'           => $mimeType,
+            'Content-Disposition'    => 'inline; filename="' . $safeBasename . '"',
+            'Cache-Control'          => 'private, max-age=900',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     /**
@@ -441,6 +487,15 @@ class ReservationController extends Controller
                 'success' => false,
                 'message' => 'Hanya reservasi aktif yang bisa diubah jadwalnya.',
                 'data' => null,
+            ], 422);
+        }
+
+        // Batas maksimal reschedule mandiri oleh pelanggan (2 kali per reservasi)
+        if ((int) ($reservation->reschedule_count ?? 0) >= Reservation::MAX_CUSTOMER_RESCHEDULES) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Batas perubahan jadwal mandiri maksimal ' . Reservation::MAX_CUSTOMER_RESCHEDULES . ' kali per reservasi telah tercapai. Silakan hubungi admin melalui WhatsApp.',
+                'data'    => null,
             ], 422);
         }
 
@@ -526,6 +581,7 @@ class ReservationController extends Controller
                     'end_time' => $endTime->format('H:i:s'),
                     'therapist_id' => $assignedTherapistId,
                     'notes' => $newNotes,
+                    'reschedule_count' => ((int) ($reservation->reschedule_count ?? 0)) + 1,
                 ]);
 
                 return response()->json([

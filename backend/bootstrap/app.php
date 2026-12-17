@@ -18,8 +18,15 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // Trust reverse proxies (Render / Cloudflare) for accurate client IP rate-limiting
-        $middleware->trustProxies(at: '*');
+        // Trust reverse proxies only from configured trusted IPs/CIDRs (defaults to 127.0.0.1)
+        $trustedProxiesRaw = function_exists('config') && app()->bound('config')
+            ? (string) config('trustedproxy.proxies', env('TRUSTED_PROXIES', '127.0.0.1'))
+            : (string) env('TRUSTED_PROXIES', '127.0.0.1');
+        $trustedProxiesTrimmed = trim($trustedProxiesRaw);
+        $trustedProxies = $trustedProxiesTrimmed === '*'
+            ? '*'
+            : (array_values(array_filter(array_map('trim', explode(',', $trustedProxiesTrimmed)))) ?: ['127.0.0.1']);
+        $middleware->trustProxies(at: $trustedProxies);
 
         // Register role middleware alias
         $middleware->alias([

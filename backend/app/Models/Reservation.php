@@ -23,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string|null $baby_name
  * @property int|null $baby_age
  * @property string|null $notes
+ * @property int $reschedule_count
  * @property string|null $delivery_address
  * @property int|null $therapist_id
  * @property int|null $baby_id
@@ -54,6 +55,7 @@ class Reservation extends Model
         'baby_name',
         'baby_age',
         'notes',
+        'reschedule_count',
         'delivery_address',
         'therapist_id',
         'baby_id',
@@ -69,6 +71,7 @@ class Reservation extends Model
         'total_price'      => 'decimal:2',
         'expires_at'       => 'datetime',
         'baby_age'         => 'integer',
+        'reschedule_count' => 'integer',
     ];
 
     /**
@@ -79,6 +82,11 @@ class Reservation extends Model
     const STATUS_CONFIRMED            = 'confirmed';
     const STATUS_CANCELLED            = 'cancelled';
     const STATUS_COMPLETED            = 'completed';
+
+    /**
+     * Batas maksimal perubahan jadwal mandiri oleh pelanggan per reservasi.
+     */
+    public const MAX_CUSTOMER_RESCHEDULES = 2;
 
     /**
      * Jam operasional slot sesi resmi klinik (08:30–16:30 WIB, istirahat 12:00–13:00 WIB).

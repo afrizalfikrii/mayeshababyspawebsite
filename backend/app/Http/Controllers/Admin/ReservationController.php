@@ -13,35 +13,66 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 
 class ReservationController extends Controller
 {
     /**
-     * List all reservations with filters (admin).
+     * List reservations with validated filters and server-side pagination (admin).
      */
     public function index(Request $request): JsonResponse
     {
+        $validated = $request->validate([
+            'status' => [
+                'nullable',
+                'string',
+                Rule::in([
+                    Reservation::STATUS_PENDING,
+                    Reservation::STATUS_WAITING_VERIFICATION,
+                    Reservation::STATUS_CONFIRMED,
+                    Reservation::STATUS_CANCELLED,
+                    Reservation::STATUS_COMPLETED,
+                ]),
+            ],
+            'date' => ['nullable', 'date_format:Y-m-d'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ], [
+            'status.in' => 'Filter status reservasi tidak valid.',
+            'date.date_format' => 'Format filter tanggal harus YYYY-MM-DD.',
+            'per_page.integer' => 'Parameter per_page harus berupa angka bulat.',
+            'per_page.min' => 'Parameter per_page minimal 1.',
+            'per_page.max' => 'Parameter per_page maksimal 100.',
+            'page.integer' => 'Parameter page harus berupa angka bulat.',
+            'page.min' => 'Parameter page minimal 1.',
+        ]);
+
         // Lazy Cancellation: Cancel any expired pending reservations in the database first
         Reservation::expired()->update(['status' => Reservation::STATUS_CANCELLED]);
 
         $query = Reservation::with(['user', 'service', 'therapist', 'baby'])->latest();
 
-        // Optional filter by status
-        if ($request->filled('status')) {
-            $query->where('status', $request->status);
+        if (!empty($validated['status'])) {
+            $query->where('status', $validated['status']);
         }
 
-        // Optional filter by date
-        if ($request->filled('date')) {
-            $query->where('reservation_date', $request->date);
+        if (!empty($validated['date'])) {
+            $query->whereDate('reservation_date', $validated['date']);
         }
 
-        $reservations = $query->get();
+        $perPage = (int) ($validated['per_page'] ?? 20);
+        $paginator = $query->paginate($perPage);
 
         return response()->json([
             'success' => true,
             'message' => 'Seluruh data reservasi berhasil dimuat.',
-            'data' => ReservationResource::collection($reservations),
+            'data' => ReservationResource::collection($paginator->items()),
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+            ],
         ]);
     }
 

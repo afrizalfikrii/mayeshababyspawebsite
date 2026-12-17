@@ -4,12 +4,33 @@ namespace App\Http\Resources;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
-use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 
 class ReservationResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $proofUrl = null;
+        if ($this->payment_proof_path) {
+            $user = $request->user();
+            $canViewProof = $user && ($this->user_id === $user->id || $user->isAdmin());
+
+            if ($canViewProof) {
+                if (str_starts_with($this->payment_proof_path, 'http')) {
+                    $proofUrl = $this->payment_proof_path;
+                } else {
+                    $proofUrl = URL::temporarySignedRoute(
+                        'reservations.payment-proof',
+                        now()->addMinutes(30),
+                        [
+                            'reservation' => $this->id,
+                            'filename'    => basename($this->payment_proof_path),
+                        ]
+                    );
+                }
+            }
+        }
+
         return [
             'id'                  => $this->id,
             'booking_code'        => $this->booking_code,
@@ -18,11 +39,7 @@ class ReservationResource extends JsonResource
             'end_time'            => $this->end_time,
             'total_price'         => (float) $this->total_price,
             'status'              => $this->status,
-            'payment_proof_url'   => $this->payment_proof_path
-                ? (str_starts_with($this->payment_proof_path, 'http')
-                    ? $this->payment_proof_path
-                    : Storage::url($this->payment_proof_path))
-                : null,
+            'payment_proof_url'   => $proofUrl,
             'expires_at'          => $this->expires_at?->toISOString(),
             'baby_name'           => $this->baby_name,
             'baby_age'            => $this->baby_age !== null ? (int) $this->baby_age : null,
@@ -53,8 +70,9 @@ class ReservationResource extends JsonResource
                     'notes'      => $this->baby->notes,
                   ]
                 : null,
-            // Reschedule flag
+            // Reschedule flag & count
             'is_rescheduled'      => $this->notes ? str_contains($this->notes, '[Rescheduled]') : false,
+            'reschedule_count'    => (int) ($this->reschedule_count ?? 0),
             'delivery_address'    => $this->delivery_address,
         ];
     }

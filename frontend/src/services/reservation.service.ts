@@ -2,6 +2,8 @@ import apiClient from "@/lib/axios";
 import type {
   ApiResponse,
   CreateReservationPayload,
+  PaginatedApiResponse,
+  PaginationMeta,
   Reservation,
   Review,
   SlotAvailability,
@@ -77,17 +79,58 @@ export const getSlotAvailability = async (
 // ─── Admin ────────────────────────────────────────────────────────────────────
 
 /**
- * List all reservations (admin). Optional filters: status, date.
+ * Fetch one paginated page of reservations (admin). Optional filters: status, date, page, per_page.
+ */
+export const adminGetReservationsPage = async (filters?: {
+  status?: string;
+  date?: string;
+  page?: number;
+  per_page?: number;
+}): Promise<{ items: Reservation[]; meta: PaginationMeta }> => {
+  const res = await apiClient.get<PaginatedApiResponse<Reservation[]>>(
+    "/admin/reservations",
+    { params: filters }
+  );
+  const items = res.data.data ?? [];
+  const meta: PaginationMeta = res.data.meta ?? {
+    current_page: 1,
+    last_page: 1,
+    per_page: items.length || 20,
+    total: items.length,
+  };
+  return { items, meta };
+};
+
+/**
+ * List all reservations (admin) across all server pages so tables, revenue stats,
+ * Excel exports, and PDF print views always operate on the complete dataset.
  */
 export const adminGetReservations = async (filters?: {
   status?: string;
   date?: string;
 }): Promise<Reservation[]> => {
-  const res = await apiClient.get<ApiResponse<Reservation[]>>(
-    "/admin/reservations",
-    { params: filters }
+  const firstPage = await adminGetReservationsPage({
+    ...filters,
+    page: 1,
+    per_page: 100,
+  });
+
+  if (firstPage.meta.last_page <= 1) {
+    return firstPage.items;
+  }
+
+  const remainingPages = Array.from(
+    { length: firstPage.meta.last_page - 1 },
+    (_, idx) =>
+      adminGetReservationsPage({
+        ...filters,
+        page: idx + 2,
+        per_page: 100,
+      }).then((pageRes) => pageRes.items)
   );
-  return res.data.data;
+
+  const rest = await Promise.all(remainingPages);
+  return [firstPage.items, ...rest].flat();
 };
 
 /**

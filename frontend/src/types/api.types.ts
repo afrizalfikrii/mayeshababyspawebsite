@@ -89,8 +89,9 @@ export interface Reservation {
   delivery_address: string | null;
   created_at: string;
   updated_at: string;
-  // Reschedule flag
+  // Reschedule flag & counter
   is_rescheduled?: boolean;
+  reschedule_count?: number;
   // Relations
   user?: User;
   service?: Service;
@@ -106,6 +107,17 @@ export interface ApiResponse<T> {
   success: boolean;
   message: string;
   data: T;
+}
+
+export interface PaginationMeta {
+  current_page: number;
+  last_page: number;
+  per_page: number;
+  total: number;
+}
+
+export interface PaginatedApiResponse<T> extends ApiResponse<T> {
+  meta?: PaginationMeta;
 }
 
 export interface AuthData {

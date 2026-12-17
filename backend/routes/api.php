@@ -24,6 +24,11 @@ Route::get('/keep-alive', [ServiceController::class, 'keepAlive']);
 Route::get('/services',   [ServiceController::class, 'index']);
 Route::get('/reviews',    [ReviewController::class, 'index']);
 
+// Akses privat bukti pembayaran QRIS (berlaku 30 menit melalui temporarySignedRoute)
+Route::get('/reservations/{reservation}/payment-proof/{filename?}', [ReservationController::class, 'showPaymentProof'])
+    ->middleware(['signed', 'throttle:60,1'])
+    ->name('reservations.payment-proof');
+
 // Route yang wajib menggunakan Token (Sanctum)
 Route::middleware('auth:sanctum')->group(function () {
 
@@ -38,17 +43,19 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/reservations',                             [ReservationController::class, 'index']);
         Route::post('/reservations',                            [ReservationController::class, 'store'])->middleware('throttle:6,1');
         Route::post('/reservations/{reservation}/upload-proof', [ReservationController::class, 'uploadProof'])->middleware('throttle:6,1');
-        Route::post('/reservations/{reservation}/reschedule',   [ReservationController::class, 'reschedule']);
-        Route::post('/reservations/{reservation}/reviews',      [ReviewController::class, 'store']);
-        
+        Route::post('/reservations/{reservation}/reschedule',   [ReservationController::class, 'reschedule'])->middleware('throttle:10,1');
+        Route::post('/reservations/{reservation}/reviews',      [ReviewController::class, 'store'])->middleware('throttle:10,1');
+
         // Cek ketersediaan slot berdasarkan tanggal & layanan (untuk UI dinamis di halaman booking)
         Route::get('/slot-availability',                        [ReservationController::class, 'checkSlotAvailability']);
 
         // CRUD Profil Bayi (tanpa endpoint show yang tidak digunakan)
-        Route::apiResource('/babies', BabyController::class)->except(['show']);
+        Route::apiResource('/babies', BabyController::class)
+            ->except(['show'])
+            ->middleware('throttle:20,1');
 
         // Rekomendasi Layanan (Content-Based Filtering)
-        Route::get('/recommendations', [RecommendationController::class, 'index']);
+        Route::get('/recommendations', [RecommendationController::class, 'index'])->middleware('throttle:20,1');
     });
 
     // Route khusus Admin
