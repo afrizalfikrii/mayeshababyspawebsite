@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Reservation;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreReservationRequest extends FormRequest
 {
@@ -16,7 +18,7 @@ class StoreReservationRequest extends FormRequest
         return [
             'service_id'       => ['required', 'integer', 'exists:services,id'],
             'reservation_date' => ['required', 'date', 'after_or_equal:today'],
-            'start_time'       => ['required', 'date_format:H:i'],
+            'start_time'       => ['required', 'date_format:H:i', Rule::in(Reservation::OFFICIAL_TIME_SLOTS)],
             'baby_id'          => ['nullable', 'integer', 'exists:babies,id'],
             'baby_name'        => ['nullable', 'string', 'max:60', 'regex:/^[a-zA-Z\s\'\.\-]+$/'],
             'baby_age'         => ['nullable', 'integer', 'min:0'],
@@ -35,6 +37,7 @@ class StoreReservationRequest extends FormRequest
             'reservation_date.after_or_equal' => 'Tanggal reservasi minimal hari ini atau hari yang akan datang.',
             'start_time.required'             => 'Jam sesi reservasi wajib dipilih.',
             'start_time.date_format'          => 'Format jam harus dalam format JJ:MM (contoh: 09:00).',
+            'start_time.in'                   => 'Jam sesi yang dipilih berada di luar slot operasional resmi klinik (08:30–11:30 dan 13:00–16:00 WIB).',
             'baby_id.exists'                  => 'Profil anak yang dipilih tidak valid.',
             'baby_name.max'                   => 'Nama anak maksimal 60 karakter.',
             'baby_name.regex'                 => 'Nama anak hanya boleh berisi huruf dan spasi (tidak boleh angka).',

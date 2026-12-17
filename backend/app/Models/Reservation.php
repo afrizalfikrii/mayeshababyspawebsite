@@ -81,6 +81,22 @@ class Reservation extends Model
     const STATUS_COMPLETED            = 'completed';
 
     /**
+     * Jam operasional slot sesi resmi klinik (08:30–16:30 WIB, istirahat 12:00–13:00 WIB).
+     *
+     * @var list<string>
+     */
+    public const OFFICIAL_TIME_SLOTS = [
+        '08:30',
+        '09:30',
+        '10:30',
+        '11:30',
+        '13:00',
+        '14:00',
+        '15:00',
+        '16:00',
+    ];
+
+    /**
      * Get the user who made the reservation.
      */
     public function user(): BelongsTo

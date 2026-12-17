@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class ReservationController extends Controller
 {
@@ -67,7 +68,7 @@ class ReservationController extends Controller
         $totalCapacity = Therapist::where('is_active', true)->count();
 
         // Predefined time slots (Jam Kerja 08:30 - 16:30, Istirahat 12:00 - 13:00)
-        $timeSlots = ['08:30', '09:30', '10:30', '11:30', '13:00', '14:00', '15:00', '16:00'];
+        $timeSlots = Reservation::OFFICIAL_TIME_SLOTS;
 
         $slots = [];
         $now = Carbon::now('Asia/Jakarta');
@@ -445,8 +446,16 @@ class ReservationController extends Controller
 
         $request->validate([
             'reservation_date' => ['required', 'date', 'after_or_equal:today'],
-            'start_time' => ['required', 'date_format:H:i'],
+            'start_time' => ['required', 'date_format:H:i', Rule::in(Reservation::OFFICIAL_TIME_SLOTS)],
             'notes' => ['nullable', 'string', 'max:500'],
+        ], [
+            'reservation_date.required'       => 'Tanggal perubahan jadwal wajib diisi.',
+            'reservation_date.date'           => 'Format tanggal tidak valid.',
+            'reservation_date.after_or_equal' => 'Tanggal perubahan jadwal minimal hari ini atau hari yang akan datang.',
+            'start_time.required'             => 'Jam sesi perubahan jadwal wajib dipilih.',
+            'start_time.date_format'          => 'Format jam harus dalam format JJ:MM (contoh: 09:30).',
+            'start_time.in'                   => 'Jam sesi perubahan jadwal harus berada pada slot operasional resmi klinik (08:30–11:30 dan 13:00–16:00 WIB).',
+            'notes.max'                       => 'Catatan maksimal 500 karakter.',
         ]);
 
         $newDateTime = Carbon::createFromFormat('Y-m-d H:i', "{$request->reservation_date} {$request->start_time}", 'Asia/Jakarta');

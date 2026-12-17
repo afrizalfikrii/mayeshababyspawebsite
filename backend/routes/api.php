@@ -44,8 +44,8 @@ Route::middleware('auth:sanctum')->group(function () {
         // Cek ketersediaan slot berdasarkan tanggal & layanan (untuk UI dinamis di halaman booking)
         Route::get('/slot-availability',                        [ReservationController::class, 'checkSlotAvailability']);
 
-        // CRUD Profil Bayi
-        Route::apiResource('/babies', BabyController::class);
+        // CRUD Profil Bayi (tanpa endpoint show yang tidak digunakan)
+        Route::apiResource('/babies', BabyController::class)->except(['show']);
 
         // Rekomendasi Layanan (Content-Based Filtering)
         Route::get('/recommendations', [RecommendationController::class, 'index']);
