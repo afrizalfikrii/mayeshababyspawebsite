@@ -33,6 +33,8 @@ import {
 } from "@/services/reservation.service";
 import type { Reservation, SlotAvailability } from "@/types/api.types";
 import { getStorageUrl } from "@/lib/axios";
+import { extractLaravelErrors, type FieldErrorMap } from "@/lib/formErrors";
+import { useFormAutoScroll } from "@/hooks/useFormAutoScroll";
 
 export default function BookingDetail() {
   const { id } = useParams();
@@ -49,6 +51,9 @@ export default function BookingDetail() {
   const [timeLeft, setTimeLeft] = useState<string>("");
   const [imageError, setImageError] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadZoneRef = useRef<HTMLDivElement | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const { scrollToFirstError } = useFormAutoScroll();
 
   const isSelectedPdf = Boolean(
     selectedFile && (selectedFile.type === "application/pdf" || /\.pdf$/i.test(selectedFile.name))
@@ -63,6 +68,8 @@ export default function BookingDetail() {
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState("");
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const [reviewErrors, setReviewErrors] = useState<FieldErrorMap>({});
+  const reviewFormRef = useRef<HTMLFormElement | null>(null);
 
   // State untuk Reschedule Customer
   const [rescheduleModal, setRescheduleModal] = useState(false);
@@ -70,6 +77,9 @@ export default function BookingDetail() {
   const [rescheduleTime, setRescheduleTime] = useState("");
   const [rescheduleNotes, setRescheduleNotes] = useState("");
   const [isRescheduling, setIsRescheduling] = useState(false);
+  const [rescheduleErrors, setRescheduleErrors] = useState<FieldErrorMap>({});
+  const modalBodyRef = useRef<HTMLDivElement | null>(null);
+  const rescheduleFormRef = useRef<HTMLFormElement | null>(null);
   const [slotAvailability, setSlotAvailability] = useState<SlotAvailability | null>(null);
   const [isLoadingSlots, setIsLoadingSlots] = useState(false);
 
@@ -96,14 +106,35 @@ export default function BookingDetail() {
   const handleSendReview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!booking) return;
+    if (rating < 1 || rating > 5) {
+      const nextErrors = { rating: "Silakan pilih rating bintang terlebih dahulu." };
+      setReviewErrors(nextErrors);
+      toast.error(nextErrors.rating);
+      scrollToFirstError({
+        fieldErrors: nextErrors,
+        fieldOrder: ["rating", "comment"],
+        rootRef: reviewFormRef,
+      });
+      return;
+    }
+    setReviewErrors({});
     setIsSubmittingReview(true);
     try {
       await submitReview(booking.id, { rating, comment });
       toast.success("Terima kasih! Ulasan Anda berhasil disimpan.");
       setComment("");
       fetchDetail();
-    } catch (err: any) {
-      toast.error(err.response?.data?.message ?? "Gagal mengirim ulasan.");
+    } catch (err: unknown) {
+      const extracted = extractLaravelErrors(err, {
+        fallbackMessage: "Gagal mengirim ulasan.",
+      });
+      setReviewErrors(extracted.fieldErrors);
+      toast.error(extracted.message);
+      scrollToFirstError({
+        fieldErrors: extracted.fieldErrors,
+        fieldOrder: ["rating", "comment"],
+        rootRef: reviewFormRef,
+      });
     } finally {
       setIsSubmittingReview(false);
     }
@@ -134,10 +165,28 @@ export default function BookingDetail() {
 
   const handleCustomerReschedule = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!booking || !rescheduleDate || !rescheduleTime) {
-      toast.error("Mohon pilih tanggal dan jam baru.");
+    if (!booking) return;
+    const clientErrors: FieldErrorMap = {};
+    if (!rescheduleDate) {
+      clientErrors.reservation_date = "Mohon pilih tanggal baru terlebih dahulu.";
+    }
+    if (!rescheduleTime) {
+      clientErrors.start_time = "Mohon pilih jam sesi baru terlebih dahulu.";
+    }
+
+    if (Object.keys(clientErrors).length > 0) {
+      setRescheduleErrors(clientErrors);
+      toast.error(Object.values(clientErrors)[0]);
+      scrollToFirstError({
+        fieldErrors: clientErrors,
+        fieldOrder: ["reservation_date", "start_time", "notes"],
+        containerRef: modalBodyRef,
+        rootRef: rescheduleFormRef,
+      });
       return;
     }
+
+    setRescheduleErrors({});
     setIsRescheduling(true);
     try {
       const updated = await customerRescheduleReservation(booking.id, {
@@ -148,8 +197,23 @@ export default function BookingDetail() {
       toast.success("Jadwal reservasi berhasil diubah.");
       setBooking(updated);
       setRescheduleModal(false);
-    } catch (err: any) {
-      toast.error(err.response?.data?.message ?? "Gagal mengubah jadwal reservasi.");
+    } catch (err: unknown) {
+      const extracted = extractLaravelErrors(err, {
+        fallbackMessage: "Gagal mengubah jadwal reservasi.",
+      });
+      const nextErrors: FieldErrorMap = { ...extracted.fieldErrors };
+      if (Object.keys(nextErrors).length === 0 && /slot|jam|jadwal|terapis/i.test(extracted.message)) {
+        nextErrors.start_time = extracted.message;
+      }
+      setRescheduleErrors(nextErrors);
+      toast.error(extracted.message);
+      scrollToFirstError({
+        fieldErrors: nextErrors,
+        fieldOrder: ["reservation_date", "start_time", "notes"],
+        containerRef: modalBodyRef,
+        rootRef: rescheduleFormRef,
+        scrollToTopOnGeneral: true,
+      });
     } finally {
       setIsRescheduling(false);
     }
@@ -199,6 +263,7 @@ export default function BookingDetail() {
     }
     setSelectedFile(null);
     setFilePreview(null);
+    setUploadError(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
@@ -214,14 +279,26 @@ export default function BookingDetail() {
     const isExtValid = allowedExt.test(file.name);
 
     if (!isMimeValid || !isExtValid) {
-      toast.error("Format file tidak didukung. Unggah gambar (JPG, JPEG, PNG, WEBP) atau dokumen PDF.");
+      const msg = "Format file tidak didukung. Unggah gambar (JPG, JPEG, PNG, WEBP) atau dokumen PDF.";
+      setUploadError(msg);
+      toast.error(msg);
       e.target.value = "";
+      scrollToFirstError({
+        fieldErrors: { payment_proof: msg },
+        fieldRefs: { payment_proof: uploadZoneRef.current },
+      });
       return;
     }
 
     if (file.size > 2 * 1024 * 1024) {
-      toast.error("Ukuran file bukti pembayaran maksimal 2MB.");
+      const msg = "Ukuran file bukti pembayaran maksimal 2MB.";
+      setUploadError(msg);
+      toast.error(msg);
       e.target.value = "";
+      scrollToFirstError({
+        fieldErrors: { payment_proof: msg },
+        fieldRefs: { payment_proof: uploadZoneRef.current },
+      });
       return;
     }
 
@@ -229,6 +306,7 @@ export default function BookingDetail() {
       URL.revokeObjectURL(filePreview);
     }
 
+    setUploadError(null);
     setSelectedFile(file);
     const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
     setFilePreview(isPdf ? null : URL.createObjectURL(file));
@@ -236,8 +314,19 @@ export default function BookingDetail() {
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedFile || !booking) return;
+    if (!booking) return;
+    if (!selectedFile) {
+      const msg = "Silakan pilih file bukti transfer terlebih dahulu.";
+      setUploadError(msg);
+      toast.error(msg);
+      scrollToFirstError({
+        fieldErrors: { payment_proof: msg },
+        fieldRefs: { payment_proof: uploadZoneRef.current },
+      });
+      return;
+    }
 
+    setUploadError(null);
     setIsUploading(true);
     try {
       await uploadPaymentProof(booking.id, selectedFile);
@@ -245,10 +334,17 @@ export default function BookingDetail() {
       clearSelectedFile();
       setImageError(false);
       fetchDetail();
-    } catch (err: any) {
-      const errors = err.response?.data?.errors as Record<string, string[]> | undefined;
-      const firstFieldError = errors ? Object.values(errors).flat()[0] : null;
-      toast.error(firstFieldError ?? err.response?.data?.message ?? "Gagal mengupload bukti pembayaran.");
+    } catch (err: unknown) {
+      const extracted = extractLaravelErrors(err, {
+        fallbackMessage: "Gagal mengupload bukti pembayaran.",
+      });
+      const errMsg = extracted.fieldErrors.payment_proof || extracted.message;
+      setUploadError(errMsg);
+      toast.error(errMsg);
+      scrollToFirstError({
+        fieldErrors: { payment_proof: errMsg },
+        fieldRefs: { payment_proof: uploadZoneRef.current },
+      });
     } finally {
       setIsUploading(false);
     }
@@ -538,15 +634,30 @@ export default function BookingDetail() {
                 </div>
               ) : (
                 // Form to Submit Review
-                <form onSubmit={handleSendReview} className="flex flex-col gap-5">
-                  <div className="flex flex-col items-center gap-2 bg-[#FAF7F2] py-4 rounded-2xl border border-[#E8DFD8]">
+                <form ref={reviewFormRef} onSubmit={handleSendReview} noValidate className="flex flex-col gap-5">
+                  <div
+                    data-field="rating"
+                    tabIndex={-1}
+                    aria-invalid={Boolean(reviewErrors.rating)}
+                    className={`flex flex-col items-center gap-2 bg-[#FAF7F2] py-4 rounded-2xl border scroll-mt-24 scroll-mb-28 outline-none ${
+                      reviewErrors.rating ? "border-rose-400" : "border-[#E8DFD8]"
+                    }`}
+                  >
                     <span className="text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Pilih Rating Bintang</span>
                     <div className="flex gap-2">
                       {[1, 2, 3, 4, 5].map((star) => (
                         <button
                           key={star}
                           type="button"
-                          onClick={() => setRating(star)}
+                          onClick={() => {
+                            setRating(star);
+                            setReviewErrors((prev) => {
+                              if (!prev.rating) return prev;
+                              const next = { ...prev };
+                              delete next.rating;
+                              return next;
+                            });
+                          }}
                           className="p-1 hover:scale-110 transition-transform cursor-pointer"
                         >
                           <Star
@@ -560,21 +671,45 @@ export default function BookingDetail() {
                         </button>
                       ))}
                     </div>
+                    {reviewErrors.rating && (
+                      <p role="alert" className="text-xs text-rose-600 mt-1 font-medium">
+                        {reviewErrors.rating}
+                      </p>
+                    )}
                   </div>
 
-                  <div>
+                  <div data-field="comment" className="scroll-mt-24 scroll-mb-28">
                     <div className="flex items-center justify-between mb-2">
-                      <label className="text-xs font-bold text-[#6E5D58] uppercase tracking-wider block">Komentar Bunda</label>
+                      <label htmlFor="review-comment" className="text-xs font-bold text-[#6E5D58] uppercase tracking-wider block">
+                        Komentar Bunda
+                      </label>
                       <span className="text-[11px] text-[#6E5D58] tabular-nums">{comment.length}/500</span>
                     </div>
                     <textarea
+                      id="review-comment"
+                      name="comment"
                       rows={3}
                       maxLength={500}
                       placeholder="Bagikan ulasan jujur Bunda tentang pijatan terapis, kebersihan kolam, ramahnya staf, dll..."
-                      className="input-glass resize-none py-2.5"
+                      className={`input-glass resize-none py-2.5 ${reviewErrors.comment ? "!border-rose-400 focus:!border-rose-500" : ""}`}
                       value={comment}
-                      onChange={(e) => setComment(e.target.value.slice(0, 500))}
+                      onChange={(e) => {
+                        setComment(e.target.value.slice(0, 500));
+                        setReviewErrors((prev) => {
+                          if (!prev.comment) return prev;
+                          const next = { ...prev };
+                          delete next.comment;
+                          return next;
+                        });
+                      }}
+                      aria-invalid={Boolean(reviewErrors.comment)}
+                      aria-describedby={reviewErrors.comment ? "review-comment-error" : undefined}
                     />
+                    {reviewErrors.comment && (
+                      <p id="review-comment-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                        {reviewErrors.comment}
+                      </p>
+                    )}
                   </div>
 
                   <button
@@ -673,8 +808,14 @@ export default function BookingDetail() {
               </div>
 
               {/* Upload Form */}
-              <form onSubmit={handleUpload} className="flex flex-col gap-4 border-t border-[#E8DFD8] pt-4">
-                <div className="relative">
+              <form onSubmit={handleUpload} noValidate className="flex flex-col gap-4 border-t border-[#E8DFD8] pt-4">
+                <div
+                  ref={uploadZoneRef}
+                  data-field="payment_proof"
+                  tabIndex={-1}
+                  aria-invalid={Boolean(uploadError)}
+                  className="relative scroll-mt-24 scroll-mb-28 outline-none"
+                >
                   <label className="text-xs font-bold text-[#6E5D58] uppercase tracking-wider block mb-2">
                     Unggah Bukti Transfer
                   </label>
@@ -742,7 +883,9 @@ export default function BookingDetail() {
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="w-full flex flex-col items-center justify-center border-2 border-dashed border-[#E8DFD8] hover:border-[#BE346E] rounded-2xl p-5 transition-colors cursor-pointer group bg-[#FAF7F2]"
+                      className={`w-full flex flex-col items-center justify-center border-2 border-dashed hover:border-[#BE346E] rounded-2xl p-5 transition-colors cursor-pointer group bg-[#FAF7F2] ${
+                        uploadError ? "border-rose-400" : "border-[#E8DFD8]"
+                      }`}
                     >
                       <div className="text-[#6E5D58] flex flex-col items-center gap-1.5 group-hover:text-[#BE346E] transition-colors">
                         <Upload size={24} />
@@ -750,6 +893,11 @@ export default function BookingDetail() {
                         <span className="text-[10px] text-[#6E5D58]">JPG, PNG, WEBP, atau PDF (Maks 2MB)</span>
                       </div>
                     </button>
+                  )}
+                  {uploadError && (
+                    <p role="alert" className="text-xs text-rose-600 mt-2 font-medium">
+                      {uploadError}
+                    </p>
                   )}
                 </div>
 
@@ -842,6 +990,7 @@ export default function BookingDetail() {
               className="absolute inset-0 bg-[#3A2622]/55 backdrop-blur-sm"
             />
             <motion.div
+              ref={modalBodyRef}
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
@@ -854,27 +1003,59 @@ export default function BookingDetail() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setRescheduleModal(false)}
+                  onClick={() => {
+                    setRescheduleErrors({});
+                    setRescheduleModal(false);
+                  }}
                   className="p-1 text-[#6E5D58] hover:text-[#6E5D58] rounded-full hover:bg-[#F4EFE8] transition-colors cursor-pointer"
                 >
                   <X size={20} />
                 </button>
               </div>
 
-              <form onSubmit={handleCustomerReschedule} className="flex flex-col gap-4">
-                <div>
-                  <label className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">Pilih Tanggal Baru</label>
+              <form ref={rescheduleFormRef} onSubmit={handleCustomerReschedule} noValidate className="flex flex-col gap-4">
+                <div data-field="reservation_date" className="scroll-mt-4 scroll-mb-4">
+                  <label htmlFor="customer-reschedule-date" className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">
+                    Pilih Tanggal Baru
+                  </label>
                   <input
+                    id="customer-reschedule-date"
+                    name="reservation_date"
                     type="date"
                     min={new Date().toISOString().split("T")[0]}
-                    className="input-glass w-full"
+                    className={`input-glass w-full ${
+                      rescheduleErrors.reservation_date ? "!border-rose-400 focus:!border-rose-500" : ""
+                    }`}
                     value={rescheduleDate}
-                    onChange={(e) => setRescheduleDate(e.target.value)}
+                    onChange={(e) => {
+                      setRescheduleDate(e.target.value);
+                      setRescheduleErrors((prev) => {
+                        if (!prev.reservation_date && !prev.start_time) return prev;
+                        const next = { ...prev };
+                        delete next.reservation_date;
+                        delete next.start_time;
+                        return next;
+                      });
+                    }}
+                    aria-invalid={Boolean(rescheduleErrors.reservation_date)}
+                    aria-describedby={rescheduleErrors.reservation_date ? "customer-reschedule-date-error" : undefined}
                     required
                   />
+                  {rescheduleErrors.reservation_date && (
+                    <p id="customer-reschedule-date-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                      {rescheduleErrors.reservation_date}
+                    </p>
+                  )}
                 </div>
 
-                <div>
+                <div
+                  data-field="start_time"
+                  tabIndex={-1}
+                  aria-invalid={Boolean(rescheduleErrors.start_time)}
+                  className={`scroll-mt-4 scroll-mb-4 outline-none rounded-xl ${
+                    rescheduleErrors.start_time ? "p-2 border border-rose-300 bg-rose-50/40" : ""
+                  }`}
+                >
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="text-xs font-bold text-[#6E5D58] uppercase block">Pilih Jam Baru</label>
                     {isLoadingSlots && (
@@ -897,7 +1078,17 @@ export default function BookingDetail() {
                           key={t}
                           type="button"
                           disabled={isFull}
-                          onClick={() => !isFull && setRescheduleTime(t)}
+                          onClick={() => {
+                            if (!isFull) {
+                              setRescheduleTime(t);
+                              setRescheduleErrors((prev) => {
+                                if (!prev.start_time) return prev;
+                                const next = { ...prev };
+                                delete next.start_time;
+                                return next;
+                              });
+                            }
+                          }}
                           className={`py-2 px-3 border rounded-xl text-xs font-bold transition-all flex flex-col items-center justify-center ${isFull
                             ? "bg-[#F4EFE8] border-[#E8DFD8] text-[#D7C9BE] cursor-not-allowed opacity-60"
                             : isSelected
@@ -919,27 +1110,56 @@ export default function BookingDetail() {
                       );
                     })}
                   </div>
+                  {rescheduleErrors.start_time && (
+                    <p role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                      {rescheduleErrors.start_time}
+                    </p>
+                  )}
                 </div>
 
-                <div>
+                <div data-field="notes" className="scroll-mt-4 scroll-mb-4">
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-xs font-bold text-[#6E5D58] uppercase block">Alasan / Catatan (Opsional)</label>
+                    <label htmlFor="customer-reschedule-notes" className="text-xs font-bold text-[#6E5D58] uppercase block">
+                      Alasan / Catatan (Opsional)
+                    </label>
                     <span className="text-[11px] text-[#6E5D58] tabular-nums">{rescheduleNotes.length}/500</span>
                   </div>
                   <textarea
+                    id="customer-reschedule-notes"
+                    name="notes"
                     rows={2}
                     maxLength={500}
                     placeholder="Misal: Si kecil baru imunisasi, mohon diundur..."
-                    className="input-glass w-full resize-none py-2"
+                    className={`input-glass w-full resize-none py-2 ${
+                      rescheduleErrors.notes ? "!border-rose-400 focus:!border-rose-500" : ""
+                    }`}
                     value={rescheduleNotes}
-                    onChange={(e) => setRescheduleNotes(e.target.value.slice(0, 500))}
+                    onChange={(e) => {
+                      setRescheduleNotes(e.target.value.slice(0, 500));
+                      setRescheduleErrors((prev) => {
+                        if (!prev.notes) return prev;
+                        const next = { ...prev };
+                        delete next.notes;
+                        return next;
+                      });
+                    }}
+                    aria-invalid={Boolean(rescheduleErrors.notes)}
+                    aria-describedby={rescheduleErrors.notes ? "customer-reschedule-notes-error" : undefined}
                   />
+                  {rescheduleErrors.notes && (
+                    <p id="customer-reschedule-notes-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                      {rescheduleErrors.notes}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex gap-3 justify-end mt-2">
                   <button
                     type="button"
-                    onClick={() => setRescheduleModal(false)}
+                    onClick={() => {
+                      setRescheduleErrors({});
+                      setRescheduleModal(false);
+                    }}
                     className="px-5 py-2.5 font-semibold text-sm text-[#6E5D58] hover:bg-[#F7F3EE] border border-[#E8DFD8] rounded-xl transition-all cursor-pointer"
                   >
                     Batal

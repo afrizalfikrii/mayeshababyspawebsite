@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   User,
@@ -23,6 +23,8 @@ import { updateProfile } from "@/services/auth.service";
 import type { Reservation, Baby } from "@/types/api.types";
 import RecommendationSection from "@/components/RecommendationSection";
 import EditProfileModal from "@/app/components/EditProfileModal";
+import { extractLaravelErrors, type FieldErrorMap } from "@/lib/formErrors";
+import { useFormAutoScroll } from "@/hooks/useFormAutoScroll";
 
 export default function CustomerDashboard() {
   const { user, setUser } = useAuth();
@@ -34,6 +36,8 @@ export default function CustomerDashboard() {
   const [isEditingAddress, setIsEditingAddress] = useState(false);
   const [addressInput, setAddressInput] = useState("");
   const [isSavingAddress, setIsSavingAddress] = useState(false);
+  const [addressError, setAddressError] = useState<string | null>(null);
+  const addressFormRef = useRef<HTMLFormElement | null>(null);
 
   // State untuk modal edit profil akun
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
@@ -43,6 +47,10 @@ export default function CustomerDashboard() {
   const [editingBabyId, setEditingBabyId] = useState<number | null>(null);
   const [babyForm, setBabyForm] = useState({ name: "", birthDate: "", notes: "" });
   const [isSavingBaby, setIsSavingBaby] = useState(false);
+  const [babyErrors, setBabyErrors] = useState<FieldErrorMap>({});
+  const babyModalBodyRef = useRef<HTMLDivElement | null>(null);
+  const babyFormRef = useRef<HTMLFormElement | null>(null);
+  const { scrollToFirstError } = useFormAutoScroll();
 
   const calculateAgeInMonths = (birthDateString: string) => {
     const birth = new Date(birthDateString);
@@ -83,6 +91,7 @@ export default function CustomerDashboard() {
   const openCreateBabyModal = () => {
     setEditingBabyId(null);
     setBabyForm({ name: "", birthDate: "", notes: "" });
+    setBabyErrors({});
     setIsBabyModalOpen(true);
   };
 
@@ -93,6 +102,7 @@ export default function CustomerDashboard() {
       birthDate: baby.birth_date ? baby.birth_date.substring(0, 10) : "",
       notes: baby.notes ?? "",
     });
+    setBabyErrors({});
     setIsBabyModalOpen(true);
   };
 
@@ -101,24 +111,52 @@ export default function CustomerDashboard() {
     setIsBabyModalOpen(false);
     setEditingBabyId(null);
     setBabyForm({ name: "", birthDate: "", notes: "" });
+    setBabyErrors({});
+  };
+
+  const clearBabyError = (field: string) => {
+    setBabyErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
   };
 
   const handleSaveBaby = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = babyForm.name.trim();
-    if (!cleanName || !babyForm.birthDate) {
-      toast.error("Nama dan tanggal lahir anak wajib diisi.");
-      return;
+    const clientErrors: FieldErrorMap = {};
+
+    if (!cleanName) {
+      clientErrors.name = "Nama lengkap anak wajib diisi.";
+    } else if (cleanName.length > 60) {
+      clientErrors.name = "Nama anak maksimal 60 karakter.";
+    } else if (!/^[a-zA-Z\s'.-]+$/.test(cleanName) || !/[a-zA-Z]/.test(cleanName)) {
+      clientErrors.name = "Nama anak hanya boleh berisi huruf (tidak boleh angka).";
     }
-    if (cleanName.length > 60) {
-      toast.error("Nama anak maksimal 60 karakter.");
-      return;
+
+    if (!babyForm.birthDate) {
+      clientErrors.birth_date = "Tanggal lahir anak wajib diisi.";
     }
-    if (!/^[a-zA-Z\s'.-]+$/.test(cleanName) || !/[a-zA-Z]/.test(cleanName)) {
-      toast.error("Nama anak hanya boleh berisi huruf (tidak boleh angka).");
+
+    if (babyForm.notes.trim().length > 500) {
+      clientErrors.notes = "Catatan khusus maksimal 500 karakter.";
+    }
+
+    if (Object.keys(clientErrors).length > 0) {
+      setBabyErrors(clientErrors);
+      toast.error(Object.values(clientErrors)[0]);
+      scrollToFirstError({
+        fieldErrors: clientErrors,
+        fieldOrder: ["name", "birth_date", "notes"],
+        containerRef: babyModalBodyRef,
+        rootRef: babyFormRef,
+      });
       return;
     }
 
+    setBabyErrors({});
     setIsSavingBaby(true);
     try {
       const payload = {
@@ -137,12 +175,22 @@ export default function CustomerDashboard() {
 
       setBabyForm({ name: "", birthDate: "", notes: "" });
       setEditingBabyId(null);
+      setBabyErrors({});
       setIsBabyModalOpen(false);
       fetchMyData();
-    } catch (err: any) {
-      const errors = err.response?.data?.errors as Record<string, string[]> | undefined;
-      const firstFieldError = errors ? Object.values(errors).flat()[0] : null;
-      toast.error(firstFieldError ?? err.response?.data?.message ?? "Gagal menyimpan profil anak.");
+    } catch (err: unknown) {
+      const extracted = extractLaravelErrors(err, {
+        fallbackMessage: "Gagal menyimpan profil anak.",
+      });
+      setBabyErrors(extracted.fieldErrors);
+      toast.error(extracted.message);
+      scrollToFirstError({
+        fieldErrors: extracted.fieldErrors,
+        fieldOrder: ["name", "birth_date", "notes"],
+        containerRef: babyModalBodyRef,
+        rootRef: babyFormRef,
+        scrollToTopOnGeneral: true,
+      });
     } finally {
       setIsSavingBaby(false);
     }
@@ -161,18 +209,43 @@ export default function CustomerDashboard() {
 
   const handleStartEditAddress = () => {
     setAddressInput(user?.address ?? "");
+    setAddressError(null);
     setIsEditingAddress(true);
   };
 
-  const handleSaveAddress = async () => {
+  const handleSaveAddress = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (addressInput.trim().length > 500) {
+      const msg = "Alamat rumah maksimal 500 karakter.";
+      setAddressError(msg);
+      toast.error(msg);
+      scrollToFirstError({
+        fieldErrors: { address: msg },
+        fieldOrder: ["address"],
+        rootRef: addressFormRef,
+      });
+      return;
+    }
+
+    setAddressError(null);
     setIsSavingAddress(true);
     try {
-      const updatedUser = await updateProfile({ address: addressInput || null });
+      const updatedUser = await updateProfile({ address: addressInput.trim() || null });
       setUser(updatedUser);
       toast.success("Alamat berhasil disimpan.");
       setIsEditingAddress(false);
-    } catch (err: any) {
-      toast.error(err.response?.data?.message ?? "Gagal menyimpan alamat.");
+    } catch (err: unknown) {
+      const extracted = extractLaravelErrors(err, {
+        fallbackMessage: "Gagal menyimpan alamat.",
+      });
+      const errMsg = extracted.fieldErrors.address || extracted.message;
+      setAddressError(errMsg);
+      toast.error(errMsg);
+      scrollToFirstError({
+        fieldErrors: { address: errMsg },
+        fieldOrder: ["address"],
+        rootRef: addressFormRef,
+      });
     } finally {
       setIsSavingAddress(false);
     }
@@ -249,23 +322,38 @@ export default function CustomerDashboard() {
               </div>
 
               {isEditingAddress ? (
-                <div className="flex flex-col gap-2">
-                  <textarea
-                    rows={3}
-                    maxLength={500}
-                    className="input-glass w-full resize-none py-2 text-xs"
-                    placeholder="Contoh: Jl. Lawu No. 10, Tegalgede, Karanganyar"
-                    value={addressInput}
-                    onChange={(e) => setAddressInput(e.target.value)}
-                    autoFocus
-                  />
+                <form ref={addressFormRef} onSubmit={handleSaveAddress} noValidate className="flex flex-col gap-2">
+                  <div data-field="address" className="scroll-mt-24 scroll-mb-24">
+                    <textarea
+                      id="dashboard-address"
+                      name="address"
+                      rows={3}
+                      maxLength={500}
+                      className={`input-glass w-full resize-none py-2 text-xs ${
+                        addressError ? "!border-rose-400 focus:!border-rose-500" : ""
+                      }`}
+                      placeholder="Contoh: Jl. Lawu No. 10, Tegalgede, Karanganyar"
+                      value={addressInput}
+                      onChange={(e) => {
+                        setAddressInput(e.target.value);
+                        setAddressError(null);
+                      }}
+                      aria-invalid={Boolean(addressError)}
+                      aria-describedby={addressError ? "dashboard-address-error" : undefined}
+                      autoFocus
+                    />
+                    {addressError && (
+                      <p id="dashboard-address-error" role="alert" className="text-[11px] text-rose-600 mt-1 font-medium">
+                        {addressError}
+                      </p>
+                    )}
+                  </div>
                   <div className="flex justify-end -mt-1">
                     <span className="text-[10px] text-[#6E5D58] tabular-nums">{addressInput.length}/500</span>
                   </div>
                   <div className="flex gap-2">
                     <button
-                      type="button"
-                      onClick={handleSaveAddress}
+                      type="submit"
                       disabled={isSavingAddress}
                       className="flex-1 flex items-center justify-center gap-1 py-1.5 bg-[#BE346E] hover:bg-[#BE346E] text-white text-[11px] font-bold rounded-lg transition-all cursor-pointer"
                     >
@@ -274,13 +362,16 @@ export default function CustomerDashboard() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setIsEditingAddress(false)}
+                      onClick={() => {
+                        setAddressError(null);
+                        setIsEditingAddress(false);
+                      }}
                       className="flex-1 py-1.5 border border-[#E8DFD8] text-[#6E5D58] text-[11px] font-bold rounded-lg hover:bg-[#F7F3EE] transition-all cursor-pointer"
                     >
                       Batal
                     </button>
                   </div>
-                </div>
+                </form>
               ) : (
                 <p className="text-[11px] text-[#6E5D58] leading-relaxed break-words [overflow-wrap:anywhere]">
                   {user?.address || (
@@ -499,10 +590,11 @@ export default function CustomerDashboard() {
               className="absolute inset-0 bg-[#3A2622]/55 backdrop-blur-sm"
             />
             <motion.div
+              ref={babyModalBodyRef}
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className="glass-panel w-full max-w-md p-6 relative z-10 border border-[#E8DFD8] shadow-xl flex flex-col gap-6"
+              className="glass-panel w-full max-w-md max-h-[90vh] overflow-y-auto overflow-x-hidden p-6 relative z-10 border border-[#E8DFD8] shadow-xl flex flex-col gap-6"
             >
               <div className="flex items-center justify-between">
                 <h3 className="text-xl font-bold text-[#3A2622]">
@@ -517,52 +609,92 @@ export default function CustomerDashboard() {
                 </button>
               </div>
 
-              <form onSubmit={handleSaveBaby} className="flex flex-col gap-4 text-left">
-                <div>
+              <form ref={babyFormRef} onSubmit={handleSaveBaby} noValidate className="flex flex-col gap-4 text-left">
+                <div data-field="name" className="scroll-mt-4 scroll-mb-4">
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-xs font-bold text-[#6E5D58] uppercase block">Nama Lengkap Anak</label>
+                    <label htmlFor="dashboard-baby-name" className="text-xs font-bold text-[#6E5D58] uppercase block">
+                      Nama Lengkap Anak
+                    </label>
                     <span className="text-[11px] text-[#6E5D58] tabular-nums">{babyForm.name.length}/60</span>
                   </div>
                   <input
+                    id="dashboard-baby-name"
+                    name="name"
                     type="text"
                     maxLength={60}
                     placeholder="Contoh: Kenzie"
-                    className="input-glass w-full"
+                    className={`input-glass w-full ${babyErrors.name ? "!border-rose-400 focus:!border-rose-500" : ""}`}
                     value={babyForm.name}
-                    onChange={(e) =>
-                      setBabyForm({ ...babyForm, name: e.target.value.replace(/[^a-zA-Z\s'.-]/g, "").slice(0, 60) })
-                    }
+                    onChange={(e) => {
+                      setBabyForm({ ...babyForm, name: e.target.value.replace(/[^a-zA-Z\s'.-]/g, "").slice(0, 60) });
+                      clearBabyError("name");
+                    }}
+                    aria-invalid={Boolean(babyErrors.name)}
+                    aria-describedby={babyErrors.name ? "dashboard-baby-name-error" : undefined}
                     required
                   />
+                  {babyErrors.name && (
+                    <p id="dashboard-baby-name-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                      {babyErrors.name}
+                    </p>
+                  )}
                 </div>
 
-                <div>
-                  <label className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">Tanggal Lahir</label>
+                <div data-field="birth_date" className="scroll-mt-4 scroll-mb-4">
+                  <label htmlFor="dashboard-baby-birth-date" className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">
+                    Tanggal Lahir
+                  </label>
                   <input
+                    id="dashboard-baby-birth-date"
+                    name="birth_date"
                     type="date"
-                    className="input-glass w-full"
+                    className={`input-glass w-full ${babyErrors.birth_date ? "!border-rose-400 focus:!border-rose-500" : ""}`}
                     value={babyForm.birthDate}
-                    onChange={(e) => setBabyForm({ ...babyForm, birthDate: e.target.value })}
+                    onChange={(e) => {
+                      setBabyForm({ ...babyForm, birthDate: e.target.value });
+                      clearBabyError("birth_date");
+                    }}
                     max={new Date().toISOString().split("T")[0]}
+                    aria-invalid={Boolean(babyErrors.birth_date)}
+                    aria-describedby={babyErrors.birth_date ? "dashboard-baby-birth-date-error" : undefined}
                     required
                   />
+                  {babyErrors.birth_date && (
+                    <p id="dashboard-baby-birth-date-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                      {babyErrors.birth_date}
+                    </p>
+                  )}
                 </div>
 
-                <div>
+                <div data-field="notes" className="scroll-mt-4 scroll-mb-4">
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-xs font-bold text-[#6E5D58] uppercase block">
+                    <label htmlFor="dashboard-baby-notes" className="text-xs font-bold text-[#6E5D58] uppercase block">
                       Catatan Khusus / Kesehatan (Opsional)
                     </label>
                     <span className="text-[11px] text-[#6E5D58] tabular-nums">{babyForm.notes.length}/500</span>
                   </div>
                   <textarea
+                    id="dashboard-baby-notes"
+                    name="notes"
                     rows={2}
                     maxLength={500}
                     placeholder="Contoh: Alergi lavender oil, kulit sensitif..."
-                    className="input-glass w-full resize-none py-2"
+                    className={`input-glass w-full resize-none py-2 ${
+                      babyErrors.notes ? "!border-rose-400 focus:!border-rose-500" : ""
+                    }`}
                     value={babyForm.notes}
-                    onChange={(e) => setBabyForm({ ...babyForm, notes: e.target.value })}
+                    onChange={(e) => {
+                      setBabyForm({ ...babyForm, notes: e.target.value });
+                      clearBabyError("notes");
+                    }}
+                    aria-invalid={Boolean(babyErrors.notes)}
+                    aria-describedby={babyErrors.notes ? "dashboard-baby-notes-error" : undefined}
                   />
+                  {babyErrors.notes && (
+                    <p id="dashboard-baby-notes-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                      {babyErrors.notes}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex gap-3 justify-end mt-4">

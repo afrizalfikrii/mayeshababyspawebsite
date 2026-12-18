@@ -1,13 +1,17 @@
+import type { RefObject } from "react";
 import { X } from "@phosphor-icons/react";
 import { motion, AnimatePresence } from "motion/react";
 import type { ServiceCategory } from "@/types/api.types";
 import { formatServiceAge, getServiceClassification } from "@/lib/serviceFormat";
+import type { FieldErrorMap } from "@/lib/formErrors";
 import { SERVICE_AGE_PRESETS, type ServiceFormState } from "../adminHelpers";
 
 interface ServiceFormModalProps {
   isOpen: boolean;
   mode: "create" | "edit";
   data: ServiceFormState | null;
+  errors?: FieldErrorMap;
+  modalScrollRef?: RefObject<HTMLDivElement | null>;
   onClose: () => void;
   onUpdateForm: (patch: Partial<ServiceFormState>) => void;
   onSubmit: (e: React.FormEvent) => void;
@@ -17,6 +21,8 @@ export default function ServiceFormModal({
   isOpen,
   mode,
   data,
+  errors = {},
+  modalScrollRef,
   onClose,
   onUpdateForm,
   onSubmit,
@@ -49,6 +55,7 @@ export default function ServiceFormModal({
               className="absolute inset-0 bg-[#3A2622]/55 backdrop-blur-sm"
             />
             <motion.div
+              ref={modalScrollRef}
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
@@ -67,44 +74,76 @@ export default function ServiceFormModal({
                 </button>
               </div>
 
-              <form onSubmit={onSubmit} className="flex flex-col gap-4">
-                <div>
+              <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+                <div data-field="name" className="scroll-mt-4 scroll-mb-4">
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-xs font-bold text-[#6E5D58] uppercase block">Nama Layanan</label>
+                    <label htmlFor="service-name" className="text-xs font-bold text-[#6E5D58] uppercase block">
+                      Nama Layanan
+                    </label>
                     <span className="text-[11px] text-[#6E5D58] tabular-nums">{form.name.length}/100</span>
                   </div>
                   <input
+                    id="service-name"
+                    name="name"
                     type="text"
                     maxLength={100}
                     placeholder="Contoh: Baby Massage Classic"
-                    className="input-glass w-full"
+                    className={`input-glass w-full ${errors.name ? "!border-rose-400 focus:!border-rose-500" : ""}`}
                     value={form.name}
                     onChange={(e) => onUpdateForm({ name: e.target.value.slice(0, 100) })}
+                    aria-invalid={Boolean(errors.name)}
+                    aria-describedby={errors.name ? "service-name-error" : undefined}
                     required
                   />
+                  {errors.name && (
+                    <p id="service-name-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                      {errors.name}
+                    </p>
+                  )}
                 </div>
 
-                <div>
+                <div data-field="description" className="scroll-mt-4 scroll-mb-4">
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-xs font-bold text-[#6E5D58] uppercase block">Deskripsi Layanan</label>
+                    <label htmlFor="service-description" className="text-xs font-bold text-[#6E5D58] uppercase block">
+                      Deskripsi Layanan
+                    </label>
                     <span className="text-[11px] text-[#6E5D58] tabular-nums">{form.description.length}/600</span>
                   </div>
                   <textarea
+                    id="service-description"
+                    name="description"
                     maxLength={600}
                     placeholder="Jelaskan detail treatment spa..."
-                    className="input-glass w-full h-22 resize-none py-2.5"
+                    className={`input-glass w-full h-22 resize-none py-2.5 ${
+                      errors.description ? "!border-rose-400 focus:!border-rose-500" : ""
+                    }`}
                     value={form.description}
                     onChange={(e) => onUpdateForm({ description: e.target.value.slice(0, 600) })}
+                    aria-invalid={Boolean(errors.description)}
+                    aria-describedby={errors.description ? "service-description-error" : undefined}
                     required
                   />
+                  {errors.description && (
+                    <p id="service-description-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                      {errors.description}
+                    </p>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">Kategori Layanan</label>
+                  <div data-field="category" className="scroll-mt-4 scroll-mb-4">
+                    <label htmlFor="service-category" className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">
+                      Kategori Layanan
+                    </label>
                     <select
-                      className="input-glass w-full cursor-pointer"
+                      id="service-category"
+                      name="category"
+                      className={`input-glass w-full cursor-pointer ${
+                        errors.category ? "!border-rose-400 focus:!border-rose-500" : ""
+                      }`}
                       value={form.category}
+                      aria-invalid={Boolean(errors.category)}
+                      aria-describedby={errors.category ? "service-category-error" : undefined}
                       onChange={(e) => {
                         const nextCategory = e.target.value as ServiceCategory;
                         if (nextCategory === "mom_treatment") {
@@ -131,6 +170,11 @@ export default function ServiceFormModal({
                       <option value="baby_kids_treatment">Baby &amp; Kids Treatment</option>
                       <option value="mom_treatment">Mom Treatment (Ibu)</option>
                     </select>
+                    {errors.category && (
+                      <p id="service-category-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                        {errors.category}
+                      </p>
+                    )}
                   </div>
 
                   <div>
@@ -171,34 +215,60 @@ export default function ServiceFormModal({
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-[11px] font-semibold text-[#6E5D58] block mb-1">Usia Min (Bulan)</label>
+                    <div data-field="age_min_months" className="scroll-mt-4 scroll-mb-4">
+                      <label htmlFor="service-age-min" className="text-[11px] font-semibold text-[#6E5D58] block mb-1">
+                        Usia Min (Bulan)
+                      </label>
                       <input
+                        id="service-age-min"
+                        name="age_min_months"
                         type="text"
                         inputMode="numeric"
                         maxLength={4}
                         placeholder="0"
-                        className="input-glass w-full"
+                        className={`input-glass w-full ${
+                          errors.age_min_months ? "!border-rose-400 focus:!border-rose-500" : ""
+                        }`}
                         value={form.age_min_months}
                         onChange={(e) =>
                           onUpdateForm({ age_min_months: e.target.value.replace(/\D/g, "").slice(0, 4) })
                         }
+                        aria-invalid={Boolean(errors.age_min_months)}
+                        aria-describedby={errors.age_min_months ? "service-age-min-error" : undefined}
                         required
                       />
+                      {errors.age_min_months && (
+                        <p id="service-age-min-error" role="alert" className="text-[11px] text-rose-600 mt-1 font-medium">
+                          {errors.age_min_months}
+                        </p>
+                      )}
                     </div>
-                    <div>
-                      <label className="text-[11px] font-semibold text-[#6E5D58] block mb-1">Usia Maks (Bulan)</label>
+                    <div data-field="age_max_months" className="scroll-mt-4 scroll-mb-4">
+                      <label htmlFor="service-age-max" className="text-[11px] font-semibold text-[#6E5D58] block mb-1">
+                        Usia Maks (Bulan)
+                      </label>
                       <input
+                        id="service-age-max"
+                        name="age_max_months"
                         type="text"
                         inputMode="numeric"
                         maxLength={4}
                         placeholder={form.category === "mom_treatment" ? "Kosong = Dewasa" : "Maks. 60"}
-                        className="input-glass w-full"
+                        className={`input-glass w-full ${
+                          errors.age_max_months ? "!border-rose-400 focus:!border-rose-500" : ""
+                        }`}
                         value={form.age_max_months}
                         onChange={(e) =>
                           onUpdateForm({ age_max_months: e.target.value.replace(/\D/g, "").slice(0, 4) })
                         }
+                        aria-invalid={Boolean(errors.age_max_months)}
+                        aria-describedby={errors.age_max_months ? "service-age-max-error" : undefined}
                       />
+                      {errors.age_max_months && (
+                        <p id="service-age-max-error" role="alert" className="text-[11px] text-rose-600 mt-1 font-medium">
+                          {errors.age_max_months}
+                        </p>
+                      )}
                     </div>
                   </div>
                   {form.category !== "mom_treatment" && (
@@ -217,35 +287,61 @@ export default function ServiceFormModal({
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">Durasi (Menit)</label>
+                  <div data-field="duration_minutes" className="scroll-mt-4 scroll-mb-4">
+                    <label htmlFor="service-duration" className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">
+                      Durasi (Menit)
+                    </label>
                     <input
+                      id="service-duration"
+                      name="duration_minutes"
                       type="text"
                       inputMode="numeric"
                       maxLength={3}
                       placeholder="Contoh: 45"
-                      className="input-glass w-full"
+                      className={`input-glass w-full ${
+                        errors.duration_minutes ? "!border-rose-400 focus:!border-rose-500" : ""
+                      }`}
                       value={form.duration_minutes}
                       onChange={(e) =>
                         onUpdateForm({ duration_minutes: e.target.value.replace(/\D/g, "").slice(0, 3) })
                       }
+                      aria-invalid={Boolean(errors.duration_minutes)}
+                      aria-describedby={errors.duration_minutes ? "service-duration-error" : undefined}
                       required
                     />
+                    {errors.duration_minutes && (
+                      <p id="service-duration-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                        {errors.duration_minutes}
+                      </p>
+                    )}
                   </div>
-                  <div>
-                    <label className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">Harga (IDR)</label>
+                  <div data-field="price" className="scroll-mt-4 scroll-mb-4">
+                    <label htmlFor="service-price" className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">
+                      Harga (IDR)
+                    </label>
                     <input
+                      id="service-price"
+                      name="price"
                       type="text"
                       inputMode="numeric"
                       maxLength={8}
                       placeholder="Contoh: 50000"
-                      className="input-glass w-full"
+                      className={`input-glass w-full ${
+                        errors.price ? "!border-rose-400 focus:!border-rose-500" : ""
+                      }`}
                       value={form.price}
                       onChange={(e) =>
                         onUpdateForm({ price: e.target.value.replace(/\D/g, "").slice(0, 8) })
                       }
+                      aria-invalid={Boolean(errors.price)}
+                      aria-describedby={errors.price ? "service-price-error" : undefined}
                       required
                     />
+                    {errors.price && (
+                      <p id="service-price-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                        {errors.price}
+                      </p>
+                    )}
                     {form.price !== "" && (
                       <p className="text-[11px] font-semibold text-[#6E5D58] mt-1 tabular-nums truncate">
                         Rp {Number(form.price).toLocaleString("id-ID")}

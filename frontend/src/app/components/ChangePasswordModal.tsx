@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Eye,
   EyeSlash as EyeOff,
@@ -7,6 +7,8 @@ import {
 } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { updatePassword } from "@/services/auth.service";
+import { extractLaravelErrors, type FieldErrorMap } from "@/lib/formErrors";
+import { useFormAutoScroll } from "@/hooks/useFormAutoScroll";
 
 interface ChangePasswordModalProps {
   isOpen: boolean;
@@ -21,7 +23,11 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
   const [showNew, setShowNew] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrorMap>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const alertRef = useRef<HTMLDivElement | null>(null);
+  const { scrollToFirstError } = useFormAutoScroll();
 
   const resetForm = () => {
     setCurrentPassword("");
@@ -31,6 +37,7 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
     setShowNew(false);
     setShowConfirm(false);
     setErrorMessage(null);
+    setFieldErrors({});
   };
 
   useEffect(() => {
@@ -62,30 +69,57 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
     onClose();
   };
 
+  const clearFieldError = (field: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[field] && !(field === "password" && prev.password_confirmation)) return prev;
+      const next = { ...prev };
+      delete next[field];
+      if (field === "password") {
+        delete next.password_confirmation;
+      }
+      return next;
+    });
+  };
+
+  const triggerModalErrorScroll = (nextErrors: FieldErrorMap) => {
+    scrollToFirstError({
+      fieldErrors: nextErrors,
+      fieldOrder: ["current_password", "password", "password_confirmation"],
+      containerRef: scrollContainerRef,
+      alertRef,
+      scrollToTopOnGeneral: true,
+    });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
 
-    if (!currentPassword || !newPassword || !confirmPassword) {
-      setErrorMessage("Semua kolom kata sandi wajib diisi.");
+    const clientErrors: FieldErrorMap = {};
+    if (!currentPassword) {
+      clientErrors.current_password = "Kata sandi saat ini wajib diisi.";
+    }
+    if (!newPassword) {
+      clientErrors.password = "Kata sandi baru wajib diisi.";
+    } else if (newPassword.length < 8) {
+      clientErrors.password = "Kata sandi baru minimal 8 karakter.";
+    } else if (currentPassword && newPassword === currentPassword) {
+      clientErrors.password = "Kata sandi baru harus berbeda dari kata sandi saat ini.";
+    }
+    if (!confirmPassword) {
+      clientErrors.password_confirmation = "Konfirmasi kata sandi baru wajib diisi.";
+    } else if (newPassword && newPassword !== confirmPassword) {
+      clientErrors.password_confirmation = "Konfirmasi kata sandi baru tidak cocok.";
+    }
+
+    if (Object.keys(clientErrors).length > 0) {
+      setFieldErrors(clientErrors);
+      setErrorMessage(Object.values(clientErrors)[0]);
+      triggerModalErrorScroll(clientErrors);
       return;
     }
 
-    if (newPassword.length < 8) {
-      setErrorMessage("Kata sandi baru minimal 8 karakter.");
-      return;
-    }
-
-    if (newPassword !== confirmPassword) {
-      setErrorMessage("Konfirmasi kata sandi baru tidak cocok.");
-      return;
-    }
-
-    if (newPassword === currentPassword) {
-      setErrorMessage("Kata sandi baru harus berbeda dari kata sandi saat ini.");
-      return;
-    }
-
+    setFieldErrors({});
     setIsSubmitting(true);
     try {
       const msg = await updatePassword({
@@ -96,12 +130,14 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
       toast.success(msg || "Kata sandi berhasil diperbarui.");
       resetForm();
       onClose();
-    } catch (err: any) {
-      const errors = err?.response?.data?.errors as Record<string, string[]> | undefined;
-      const firstFieldError = errors ? Object.values(errors).flat()[0] : null;
-      const msg = firstFieldError || err?.response?.data?.message || "Gagal memperbarui kata sandi.";
-      setErrorMessage(msg);
-      toast.error(msg);
+    } catch (err: unknown) {
+      const extracted = extractLaravelErrors(err, {
+        fallbackMessage: "Gagal memperbarui kata sandi.",
+      });
+      setFieldErrors(extracted.fieldErrors);
+      setErrorMessage(extracted.message);
+      toast.error(extracted.message);
+      triggerModalErrorScroll(extracted.status === 429 ? {} : extracted.fieldErrors);
     } finally {
       setIsSubmitting(false);
     }
@@ -138,18 +174,20 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
-          <div className="overflow-y-auto px-5 sm:px-6 py-5 flex flex-col gap-4 text-left">
+        <form onSubmit={handleSubmit} noValidate className="flex flex-col flex-1 min-h-0">
+          <div ref={scrollContainerRef} className="overflow-y-auto px-5 sm:px-6 py-5 flex flex-col gap-4 text-left">
             {errorMessage && (
               <div
+                ref={alertRef}
+                tabIndex={-1}
                 role="alert"
-                className="rounded-xl border border-[#BE346E]/30 bg-[#F9EBEF] px-3.5 py-2.5 text-sm text-[#9F285B]"
+                className="rounded-xl border border-[#BE346E]/30 bg-[#F9EBEF] px-3.5 py-2.5 text-sm text-[#9F285B] outline-none"
               >
                 {errorMessage}
               </div>
             )}
 
-            <div>
+            <div data-field="current_password" className="scroll-mt-4 scroll-mb-4">
               <label
                 htmlFor="current-password"
                 className="block text-xs font-semibold text-[#3A2622] mb-1.5"
@@ -159,12 +197,20 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
               <div className="relative">
                 <input
                   id="current-password"
+                  name="current_password"
                   type={showCurrent ? "text" : "password"}
                   autoComplete="current-password"
                   placeholder="Masukkan kata sandi saat ini"
-                  className="input-glass pr-12"
+                  className={`input-glass pr-12 ${
+                    fieldErrors.current_password ? "!border-rose-400 focus:!border-rose-500" : ""
+                  }`}
                   value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  onChange={(e) => {
+                    setCurrentPassword(e.target.value);
+                    clearFieldError("current_password");
+                  }}
+                  aria-invalid={Boolean(fieldErrors.current_password)}
+                  aria-describedby={fieldErrors.current_password ? "current-password-error" : undefined}
                   required
                 />
                 <button
@@ -176,9 +222,14 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
                   {showCurrent ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
                 </button>
               </div>
+              {fieldErrors.current_password && (
+                <p id="current-password-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                  {fieldErrors.current_password}
+                </p>
+              )}
             </div>
 
-            <div>
+            <div data-field="password" className="scroll-mt-4 scroll-mb-4">
               <label
                 htmlFor="new-password"
                 className="block text-xs font-semibold text-[#3A2622] mb-1.5"
@@ -188,13 +239,19 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
               <div className="relative">
                 <input
                   id="new-password"
+                  name="password"
                   type={showNew ? "text" : "password"}
                   autoComplete="new-password"
                   placeholder="Minimal 8 karakter"
                   minLength={8}
-                  className="input-glass pr-12"
+                  className={`input-glass pr-12 ${fieldErrors.password ? "!border-rose-400 focus:!border-rose-500" : ""}`}
                   value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
+                  onChange={(e) => {
+                    setNewPassword(e.target.value);
+                    clearFieldError("password");
+                  }}
+                  aria-invalid={Boolean(fieldErrors.password)}
+                  aria-describedby={fieldErrors.password ? "new-password-error" : undefined}
                   required
                 />
                 <button
@@ -206,9 +263,14 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
                   {showNew ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
                 </button>
               </div>
+              {fieldErrors.password && (
+                <p id="new-password-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                  {fieldErrors.password}
+                </p>
+              )}
             </div>
 
-            <div>
+            <div data-field="password_confirmation" className="scroll-mt-4 scroll-mb-4">
               <label
                 htmlFor="confirm-new-password"
                 className="block text-xs font-semibold text-[#3A2622] mb-1.5"
@@ -218,13 +280,21 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
               <div className="relative">
                 <input
                   id="confirm-new-password"
+                  name="password_confirmation"
                   type={showConfirm ? "text" : "password"}
                   autoComplete="new-password"
                   placeholder="Ulangi kata sandi baru"
                   minLength={8}
-                  className="input-glass pr-12"
+                  className={`input-glass pr-12 ${
+                    fieldErrors.password_confirmation ? "!border-rose-400 focus:!border-rose-500" : ""
+                  }`}
                   value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  onChange={(e) => {
+                    setConfirmPassword(e.target.value);
+                    clearFieldError("password_confirmation");
+                  }}
+                  aria-invalid={Boolean(fieldErrors.password_confirmation)}
+                  aria-describedby={fieldErrors.password_confirmation ? "confirm-new-password-error" : undefined}
                   required
                 />
                 <button
@@ -236,6 +306,11 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
                   {showConfirm ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
                 </button>
               </div>
+              {fieldErrors.password_confirmation && (
+                <p id="confirm-new-password-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                  {fieldErrors.password_confirmation}
+                </p>
+              )}
             </div>
           </div>
 

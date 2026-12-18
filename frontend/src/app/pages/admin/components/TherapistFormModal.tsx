@@ -1,11 +1,15 @@
+import type { RefObject } from "react";
 import { X } from "@phosphor-icons/react";
 import { motion, AnimatePresence } from "motion/react";
 import type { Therapist } from "@/types/api.types";
+import type { FieldErrorMap } from "@/lib/formErrors";
 
 interface TherapistFormModalProps {
   isOpen: boolean;
   mode: "create" | "edit";
   data: Partial<Therapist> | null;
+  errors?: FieldErrorMap;
+  modalScrollRef?: RefObject<HTMLDivElement | null>;
   onClose: () => void;
   onChangeData: (patch: Partial<Therapist>) => void;
   onSubmit: (e: React.FormEvent) => void;
@@ -15,6 +19,8 @@ export default function TherapistFormModal({
   isOpen,
   mode,
   data,
+  errors = {},
+  modalScrollRef,
   onClose,
   onChangeData,
   onSubmit,
@@ -31,6 +37,7 @@ export default function TherapistFormModal({
             className="absolute inset-0 bg-[#3A2622]/55 backdrop-blur-sm"
           />
           <motion.div
+            ref={modalScrollRef}
             initial={{ opacity: 0, scale: 0.95, y: 15 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 15 }}
@@ -49,21 +56,32 @@ export default function TherapistFormModal({
               </button>
             </div>
 
-            <form onSubmit={onSubmit} className="flex flex-col gap-4">
-              <div>
+            <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+              <div data-field="name" className="scroll-mt-4 scroll-mb-4">
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-bold text-[#6E5D58] uppercase block">Nama Lengkap Terapis</label>
+                  <label htmlFor="therapist-name" className="text-xs font-bold text-[#6E5D58] uppercase block">
+                    Nama Lengkap Terapis
+                  </label>
                   <span className="text-[11px] text-[#6E5D58] tabular-nums">{(data?.name ?? "").length}/80</span>
                 </div>
                 <input
+                  id="therapist-name"
+                  name="name"
                   type="text"
                   maxLength={80}
                   placeholder="Contoh: Terapis Susi"
-                  className="input-glass w-full"
+                  className={`input-glass w-full ${errors.name ? "!border-rose-400 focus:!border-rose-500" : ""}`}
                   value={data?.name ?? ""}
                   onChange={(e) => onChangeData({ name: e.target.value.slice(0, 80) })}
+                  aria-invalid={Boolean(errors.name)}
+                  aria-describedby={errors.name ? "therapist-name-error" : undefined}
                   required
                 />
+                {errors.name && (
+                  <p id="therapist-name-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                    {errors.name}
+                  </p>
+                )}
               </div>
 
               <div className="flex items-center gap-2 mt-1">

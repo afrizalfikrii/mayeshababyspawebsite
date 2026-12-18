@@ -27,8 +27,28 @@ import { getBabies, createBaby } from "@/services/baby.service";
 import { useAuth } from "@/context/AuthContext";
 import type { Service, Therapist, Baby, SlotAvailability } from "@/types/api.types";
 import { formatServiceAge, getServiceClassification } from "@/lib/serviceFormat";
+import { extractLaravelErrors, type FieldErrorMap } from "@/lib/formErrors";
+import { useFormAutoScroll } from "@/hooks/useFormAutoScroll";
 
 const TIME_SLOTS = ["08:30", "09:30", "10:30", "11:30", "13:00", "14:00", "15:00", "16:00"];
+
+const FIELD_STEP_MAP: Record<string, number> = {
+  service_id: 1,
+  reservation_date: 2,
+  start_time: 2,
+  therapist_id: 2,
+  baby_id: 3,
+  baby_name: 3,
+  baby_age: 3,
+  notes: 3,
+  delivery_address: 3,
+};
+
+const STEP_FIELD_ORDER: Record<number, string[]> = {
+  1: ["service_id"],
+  2: ["reservation_date", "start_time", "therapist_id"],
+  3: ["baby_id", "baby_name", "baby_age", "notes", "delivery_address"],
+};
 
 export default function Booking() {
   const navigate = useNavigate();
@@ -73,6 +93,45 @@ export default function Booking() {
   const [isTherapistDropdownOpen, setIsTherapistDropdownOpen] = useState(false);
   const [therapistSearch, setTherapistSearch] = useState("");
   const therapistDropdownRef = useRef<HTMLDivElement | null>(null);
+
+  // ── Validation & Auto-Scroll Refs/State ─────────────────────────────────────
+  const [stepErrors, setStepErrors] = useState<FieldErrorMap>({});
+  const [babyCreateErrors, setBabyCreateErrors] = useState<FieldErrorMap>({});
+  const wizardTopRef = useRef<HTMLDivElement | null>(null);
+  const wizardBodyRef = useRef<HTMLDivElement | null>(null);
+  const babyCreateFormRef = useRef<HTMLFormElement | null>(null);
+  const { scrollToFirstError } = useFormAutoScroll();
+
+  const clearStepError = (field: string) => {
+    setStepErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const clearBabyCreateError = (field: string) => {
+    setBabyCreateErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const goToStep = (nextStep: number) => {
+    setStep(nextStep);
+    window.requestAnimationFrame(() => {
+      const reduced =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      wizardTopRef.current?.scrollIntoView({
+        behavior: reduced ? "auto" : "smooth",
+        block: "start",
+      });
+    });
+  };
 
   useEffect(() => {
     setIsTherapistDropdownOpen(false);
@@ -285,24 +344,56 @@ export default function Booking() {
   };
 
   const handleNext = async () => {
-    if (step === 1 && !formData.serviceId) return toast.error("Silakan pilih layanan terlebih dahulu.");
-    if (step === 2 && !formData.date) return toast.error("Silakan pilih tanggal reservasi terlebih dahulu.");
-    if (step === 2 && !formData.time) return toast.error("Silakan pilih jam sesi terlebih dahulu.");
-    if (step === 3 && babyProfileMode === "manual") {
-      const cleanManualName = formData.babyName.trim();
-      if (!cleanManualName || !formData.babyAge) return toast.error("Silakan lengkapi nama dan usia si Kecil.");
-      if (!/^[a-zA-Z\s'.-]+$/.test(cleanManualName) || !/[a-zA-Z]/.test(cleanManualName)) {
-        return toast.error("Nama anak hanya boleh berisi huruf (tidak boleh angka).");
+    const clientErrors: FieldErrorMap = {};
+
+    if (step === 1 && !formData.serviceId) {
+      clientErrors.service_id = "Silakan pilih layanan terlebih dahulu.";
+    }
+    if (step === 2) {
+      if (!formData.date) {
+        clientErrors.reservation_date = "Silakan pilih tanggal reservasi terlebih dahulu.";
+      }
+      if (!formData.time) {
+        clientErrors.start_time = "Silakan pilih jam sesi terlebih dahulu.";
       }
     }
-    if (step === 3 && babyProfileMode === "select" && !formData.babyId) return toast.error("Silakan pilih profil anak terlebih dahulu.");
+    if (step === 3) {
+      if (babyProfileMode === "manual") {
+        const cleanManualName = formData.babyName.trim();
+        if (!cleanManualName) {
+          clientErrors.baby_name = "Nama panggilan anak wajib diisi.";
+        } else if (!/^[a-zA-Z\s'.-]+$/.test(cleanManualName) || !/[a-zA-Z]/.test(cleanManualName)) {
+          clientErrors.baby_name = "Nama anak hanya boleh berisi huruf (tidak boleh angka).";
+        }
+        if (!formData.babyAge || Number(formData.babyAge) < 1) {
+          clientErrors.baby_age = "Silakan masukkan usia si Kecil (minimal 1 bulan).";
+        }
+      } else if (babyProfileMode === "select" && !formData.babyId) {
+        clientErrors.baby_id = "Silakan pilih profil anak terlebih dahulu.";
+      } else if (babyProfileMode === "create" && !formData.babyId) {
+        clientErrors.baby_id = "Simpan profil anak baru terlebih dahulu atau pilih tab lainnya.";
+      }
+    }
+
+    if (Object.keys(clientErrors).length > 0) {
+      setStepErrors(clientErrors);
+      toast.error(Object.values(clientErrors)[0]);
+      scrollToFirstError({
+        fieldErrors: clientErrors,
+        fieldOrder: STEP_FIELD_ORDER[step],
+        rootRef: wizardBodyRef,
+      });
+      return;
+    }
+
+    setStepErrors({});
 
     if (step < 4) {
       // If mom treatment, skip Step 3 (baby data) entirely
       if (step === 2 && isMomTreatment) {
-        setStep(4);
+        goToStep(4);
       } else {
-        setStep(step + 1);
+        goToStep(step + 1);
       }
     } else {
       // Step 4: Submit to API
@@ -313,7 +404,7 @@ export default function Booking() {
           reservation_date: formData.date,
           start_time: formData.time,
           // Only send baby data for non-mom services
-          baby_name: (!isMomTreatment && babyProfileMode === "manual") ? formData.babyName : undefined,
+          baby_name: (!isMomTreatment && babyProfileMode === "manual") ? formData.babyName.trim() : undefined,
           baby_age: (!isMomTreatment && babyProfileMode === "manual") ? Number(formData.babyAge) : undefined,
           notes: formData.notes || undefined,
           therapist_id: formData.therapistId ? Number(formData.therapistId) : undefined,
@@ -322,8 +413,35 @@ export default function Booking() {
         });
         toast.success("Reservasi berhasil dibuat. Silakan lanjutkan pembayaran.");
         navigate(`/dashboard/reservasi/${booking.id}`);
-      } catch (err: any) {
-        toast.error(err.response?.data?.message ?? "Gagal membuat reservasi. Slot mungkin sudah penuh.");
+      } catch (err: unknown) {
+        const extracted = extractLaravelErrors(err, {
+          fallbackMessage: "Gagal membuat reservasi. Slot mungkin sudah penuh.",
+        });
+        toast.error(extracted.message);
+
+        const nextFieldErrors: FieldErrorMap = { ...extracted.fieldErrors };
+        if (
+          Object.keys(nextFieldErrors).length === 0 &&
+          (extracted.status === 409 || /slot|jam|jadwal|terapis/i.test(extracted.message))
+        ) {
+          nextFieldErrors.start_time = extracted.message;
+        }
+
+        const matchedTargetEntry = Object.keys(nextFieldErrors)
+          .map((field) => ({ field, targetStep: FIELD_STEP_MAP[field] }))
+          .find((item) => item.targetStep !== undefined && !(isMomTreatment && item.targetStep === 3));
+
+        if (matchedTargetEntry?.targetStep) {
+          const targetStep = matchedTargetEntry.targetStep;
+          setStepErrors(nextFieldErrors);
+          setStep(targetStep);
+          scrollToFirstError({
+            fieldErrors: nextFieldErrors,
+            fieldOrder: STEP_FIELD_ORDER[targetStep],
+            rootRef: wizardBodyRef,
+            delayMs: 220,
+          });
+        }
       } finally {
         setIsSubmitting(false);
       }
@@ -333,14 +451,29 @@ export default function Booking() {
   const handleCreateBabyProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = newBabyData.name.trim();
-    if (!cleanName || !newBabyData.birthDate) {
-      toast.error("Nama dan tanggal lahir wajib diisi.");
+    const clientErrors: FieldErrorMap = {};
+
+    if (!cleanName) {
+      clientErrors.name = "Nama lengkap anak wajib diisi.";
+    } else if (!/^[a-zA-Z\s'.-]+$/.test(cleanName) || !/[a-zA-Z]/.test(cleanName)) {
+      clientErrors.name = "Nama anak hanya boleh berisi huruf (tidak boleh angka).";
+    }
+    if (!newBabyData.birthDate) {
+      clientErrors.birth_date = "Tanggal lahir anak wajib diisi.";
+    }
+
+    if (Object.keys(clientErrors).length > 0) {
+      setBabyCreateErrors(clientErrors);
+      toast.error(Object.values(clientErrors)[0]);
+      scrollToFirstError({
+        fieldErrors: clientErrors,
+        fieldOrder: ["name", "birth_date", "notes"],
+        rootRef: babyCreateFormRef,
+      });
       return;
     }
-    if (!/^[a-zA-Z\s'.-]+$/.test(cleanName) || !/[a-zA-Z]/.test(cleanName)) {
-      toast.error("Nama anak hanya boleh berisi huruf (tidak boleh angka).");
-      return;
-    }
+
+    setBabyCreateErrors({});
     setIsCreatingBaby(true);
     try {
       const newBaby = await createBaby({
@@ -357,10 +490,20 @@ export default function Booking() {
         babyAge: String(calculateAgeInMonths(newBaby.birth_date)),
         notes: newBaby.notes || "",
       }));
+      clearStepError("baby_id");
       setNewBabyData({ name: "", birthDate: "", notes: "" });
       setBabyProfileMode("select");
-    } catch (err: any) {
-      toast.error(err.response?.data?.message ?? "Gagal mendaftarkan profil bayi.");
+    } catch (err: unknown) {
+      const extracted = extractLaravelErrors(err, {
+        fallbackMessage: "Gagal mendaftarkan profil bayi.",
+      });
+      setBabyCreateErrors(extracted.fieldErrors);
+      toast.error(extracted.message);
+      scrollToFirstError({
+        fieldErrors: extracted.fieldErrors,
+        fieldOrder: ["name", "birth_date", "notes"],
+        rootRef: babyCreateFormRef,
+      });
     } finally {
       setIsCreatingBaby(false);
     }
@@ -380,7 +523,7 @@ export default function Booking() {
       </div>
 
       {/* Progress Bar */}
-      <div className="flex items-center justify-between mb-10 relative max-w-md mx-auto">
+      <div ref={wizardTopRef} className="flex items-center justify-between mb-10 relative max-w-md mx-auto scroll-mt-24">
         <div className="absolute left-0 top-1/2 -translate-y-1/2 w-full h-0.5 bg-[#E8DFD8] -z-10 rounded-full" />
         <div
           className="absolute left-0 top-1/2 -translate-y-1/2 h-0.5 bg-[#BE346E] -z-10 rounded-full transition-all duration-300"
@@ -410,6 +553,7 @@ export default function Booking() {
       </div>
 
       <motion.div
+        ref={wizardBodyRef}
         key={step}
         initial={{ opacity: 0, x: 16 }}
         animate={{ opacity: 1, x: 0 }}
@@ -490,38 +634,49 @@ export default function Booking() {
                 </div>
 
                 {/* Compact Service List (2-col desktop, tight 1-col mobile) */}
-                {filteredBookingServices.length === 0 ? (
-                  <div className="text-center py-10 bg-[#FAF7F2] border border-[#E8DFD8] rounded-2xl">
-                    <p className="text-sm font-semibold text-[#3A2622]">Layanan tidak ditemukan</p>
-                    <p className="text-xs text-[#6E5D58] mt-1">
-                      Coba kata kunci lain atau pilih kategori Semua.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                    {filteredBookingServices.map((s) => {
-                      const cls = getServiceClassification(s);
-                      const ageLabel = formatServiceAge(s);
-                      const isSelected = formData.serviceId === s.id;
-                      return (
-                        <label
-                          key={s.id}
-                          className={`flex flex-col gap-2 p-3.5 sm:p-4 border rounded-2xl cursor-pointer transition-colors min-w-0 overflow-hidden ${
-                            isSelected
-                              ? "border-[#BE346E] bg-[#F9EBEF]/45 ring-1 ring-[#BE346E]"
-                              : "border-[#E8DFD8] hover:border-[#D7C9BE] bg-white"
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-3 min-w-0">
-                            <div className="flex items-start gap-3 min-w-0 flex-1">
-                              <input
-                                type="radio"
-                                name="serviceId"
-                                value={s.id}
-                                checked={isSelected}
-                                onChange={() => setFormData({ ...formData, serviceId: s.id })}
-                                className="w-4 h-4 mt-1 shrink-0 accent-[#BE346E] cursor-pointer"
-                              />
+                <div
+                  data-field="service_id"
+                  tabIndex={-1}
+                  aria-invalid={Boolean(stepErrors.service_id)}
+                  className={`scroll-mt-24 scroll-mb-28 outline-none rounded-2xl ${
+                    stepErrors.service_id ? "p-2 border border-rose-300 bg-rose-50/40" : ""
+                  }`}
+                >
+                  {filteredBookingServices.length === 0 ? (
+                    <div className="text-center py-10 bg-[#FAF7F2] border border-[#E8DFD8] rounded-2xl">
+                      <p className="text-sm font-semibold text-[#3A2622]">Layanan tidak ditemukan</p>
+                      <p className="text-xs text-[#6E5D58] mt-1">
+                        Coba kata kunci lain atau pilih kategori Semua.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      {filteredBookingServices.map((s) => {
+                        const cls = getServiceClassification(s);
+                        const ageLabel = formatServiceAge(s);
+                        const isSelected = formData.serviceId === s.id;
+                        return (
+                          <label
+                            key={s.id}
+                            className={`flex flex-col gap-2 p-3.5 sm:p-4 border rounded-2xl cursor-pointer transition-colors min-w-0 overflow-hidden ${
+                              isSelected
+                                ? "border-[#BE346E] bg-[#F9EBEF]/45 ring-1 ring-[#BE346E]"
+                                : "border-[#E8DFD8] hover:border-[#D7C9BE] bg-white"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-3 min-w-0">
+                              <div className="flex items-start gap-3 min-w-0 flex-1">
+                                <input
+                                  type="radio"
+                                  name="serviceId"
+                                  value={s.id}
+                                  checked={isSelected}
+                                  onChange={() => {
+                                    setFormData({ ...formData, serviceId: s.id });
+                                    clearStepError("service_id");
+                                  }}
+                                  className="w-4 h-4 mt-1 shrink-0 accent-[#BE346E] cursor-pointer"
+                                />
                               <div className="min-w-0 flex-1">
                                 <h4 className="font-semibold text-[#3A2622] text-sm leading-snug break-words [overflow-wrap:anywhere]">
                                   {s.name}
@@ -549,11 +704,17 @@ export default function Booking() {
                               {s.description}
                             </p>
                           )}
-                        </label>
-                      );
-                    })}
-                  </div>
-                )}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {stepErrors.service_id && (
+                    <p role="alert" className="text-xs text-rose-600 mt-2 font-medium">
+                      {stepErrors.service_id}
+                    </p>
+                  )}
+                </div>
               </div>
             )}
 
@@ -564,23 +725,45 @@ export default function Booking() {
                   2. Pilih Tanggal &amp; Jam Kedatangan
                 </h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full max-w-full">
-                  <div className="w-full min-w-0">
-                    <label className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider mb-2">Tanggal Sesi</label>
+                  <div data-field="reservation_date" className="w-full min-w-0 scroll-mt-24 scroll-mb-28">
+                    <label htmlFor="booking-date" className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider mb-2">
+                      Tanggal Sesi
+                    </label>
                     <div className="relative w-full max-w-full">
                       <Calendar className="absolute left-4 top-3.5 text-[#6E5D58] pointer-events-none" size={18} />
                       <input
+                        id="booking-date"
+                        name="reservation_date"
                         type="date"
                         min={new Date().toISOString().split("T")[0]}
-                        className="input-glass pl-11 w-full max-w-full"
+                        className={`input-glass pl-11 w-full max-w-full ${
+                          stepErrors.reservation_date ? "!border-rose-400 focus:!border-rose-500" : ""
+                        }`}
                         value={formData.date}
                         onChange={(e) => {
                           setFormData({ ...formData, date: e.target.value, time: "" });
+                          clearStepError("reservation_date");
+                          clearStepError("start_time");
                         }}
+                        aria-invalid={Boolean(stepErrors.reservation_date)}
+                        aria-describedby={stepErrors.reservation_date ? "booking-date-error" : undefined}
                       />
                     </div>
+                    {stepErrors.reservation_date && (
+                      <p id="booking-date-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                        {stepErrors.reservation_date}
+                      </p>
+                    )}
                   </div>
 
-                  <div>
+                  <div
+                    data-field="start_time"
+                    tabIndex={-1}
+                    aria-invalid={Boolean(stepErrors.start_time)}
+                    className={`scroll-mt-24 scroll-mb-28 outline-none rounded-2xl ${
+                      stepErrors.start_time ? "p-2.5 border border-rose-300 bg-rose-50/40" : ""
+                    }`}
+                  >
                     <div className="flex items-center justify-between mb-2">
                       <label className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Pilih Jam</label>
                       {isLoadingSlots && (
@@ -610,7 +793,12 @@ export default function Booking() {
                                 key={t}
                                 type="button"
                                 disabled={isFull}
-                                onClick={() => !isFull && setFormData({ ...formData, time: t })}
+                                onClick={() => {
+                                  if (!isFull) {
+                                    setFormData({ ...formData, time: t });
+                                    clearStepError("start_time");
+                                  }
+                                }}
                                 className={`relative flex flex-col items-center justify-center py-3 border rounded-xl text-sm font-semibold transition-all ${
                                   isFull
                                     ? "bg-[#F4EFE8] border-[#E8DFD8] text-[#D7C9BE] cursor-not-allowed opacity-60"
@@ -650,11 +838,20 @@ export default function Booking() {
                         </div>
                       </>
                     )}
+                    {stepErrors.start_time && (
+                      <p role="alert" className="text-xs text-rose-600 mt-2 font-medium">
+                        {stepErrors.start_time}
+                      </p>
+                    )}
                   </div>
                 </div>
 
                 {/* Pemilihan terapis — Custom Searchable Dropdown */}
-                <div className="border-t border-[#E8DFD8] pt-6 mt-2" ref={therapistDropdownRef}>
+                <div
+                  data-field="therapist_id"
+                  className="border-t border-[#E8DFD8] pt-6 mt-2 scroll-mt-24 scroll-mb-28"
+                  ref={therapistDropdownRef}
+                >
                   <div className="flex items-center justify-between gap-2 mb-2.5">
                     <label className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider">
                       Pilih Terapis (Opsional)
@@ -770,6 +967,7 @@ export default function Booking() {
                                     setFormData({ ...formData, therapistId: "" });
                                     setIsTherapistDropdownOpen(false);
                                     setTherapistSearch("");
+                                    clearStepError("therapist_id");
                                   }}
                                   className={`w-full flex items-center justify-between gap-3 px-4 py-3 text-left transition-colors cursor-pointer ${
                                     !formData.therapistId
@@ -813,6 +1011,7 @@ export default function Booking() {
                                         setFormData({ ...formData, therapistId: String(t.id) });
                                         setIsTherapistDropdownOpen(false);
                                         setTherapistSearch("");
+                                        clearStepError("therapist_id");
                                       }}
                                       className={`w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors cursor-pointer ${
                                         isSelected ? "bg-[#F9EBEF]/55" : "hover:bg-[#FAF7F2]"
@@ -851,6 +1050,11 @@ export default function Booking() {
                   <p className="text-[10px] text-[#6E5D58] mt-2 leading-relaxed text-left">
                     * Jika memilih terapis tertentu, pemesanan hanya diizinkan bila terapis bersangkutan sedang kosong. Jika memilih &quot;Bebas / Mana Saja&quot;, sistem akan menugaskan terapis yang senggang secara otomatis.
                   </p>
+                  {stepErrors.therapist_id && (
+                    <p role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                      {stepErrors.therapist_id}
+                    </p>
+                  )}
                 </div>
               </div>
             )}
@@ -877,7 +1081,10 @@ export default function Booking() {
                   {babies.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => setBabyProfileMode("select")}
+                      onClick={() => {
+                        setBabyProfileMode("select");
+                        clearStepError("baby_id");
+                      }}
                       className={`py-2.5 px-2 text-xs font-bold rounded-xl transition-all flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 cursor-pointer text-center leading-tight ${
                         babyProfileMode === "select"
                           ? "bg-white text-[#BE346E] shadow-sm ring-1 ring-[#3A2622]/10 font-extrabold"
@@ -890,7 +1097,10 @@ export default function Booking() {
                   )}
                   <button
                     type="button"
-                    onClick={() => setBabyProfileMode("manual")}
+                    onClick={() => {
+                      setBabyProfileMode("manual");
+                      clearStepError("baby_id");
+                    }}
                     className={`py-2.5 px-2 text-xs font-bold rounded-xl transition-all flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 cursor-pointer text-center leading-tight ${
                       babyProfileMode === "manual"
                         ? "bg-white text-[#BE346E] shadow-sm ring-1 ring-[#3A2622]/10 font-extrabold"
@@ -902,7 +1112,10 @@ export default function Booking() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setBabyProfileMode("create")}
+                    onClick={() => {
+                      setBabyProfileMode("create");
+                      clearStepError("baby_id");
+                    }}
                     className={`py-2.5 px-2 text-xs font-bold rounded-xl transition-all flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 cursor-pointer text-center leading-tight ${
                       babyProfileMode === "create"
                         ? "bg-white text-[#BE346E] shadow-sm ring-1 ring-[#3A2622]/10 font-extrabold"
@@ -915,152 +1128,258 @@ export default function Booking() {
                 </div>
 
                 {babyProfileMode === "select" && babies.length > 0 && (
-                  <div className="grid sm:grid-cols-2 gap-4">
-                    {babies.map((b) => {
-                      const age = calculateAgeInMonths(b.birth_date);
-                      const isSelected = formData.babyId === String(b.id);
-                      return (
-                        <div
-                          key={b.id}
-                          onClick={() =>
-                            setFormData((prev) => ({
-                              ...prev,
-                              babyId: String(b.id),
-                              babyName: b.name,
-                              babyAge: String(age),
-                              notes: b.notes || "",
-                            }))
-                          }
-                          className={`p-4 border rounded-2xl cursor-pointer transition-all flex flex-col gap-2 text-left relative min-w-0 overflow-hidden ${
-                            isSelected
-                              ? "border-[#BE346E] bg-[#F9EBEF]/40 ring-1 ring-[#BE346E] shadow-sm"
-                              : "border-[#E8DFD8] hover:border-[#D7C9BE] bg-white"
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="w-8 h-8 rounded-full bg-[#F9EBEF] text-[#BE346E] flex items-center justify-center font-bold text-xs uppercase shrink-0">
-                              {b.name.substring(0, 2)}
+                  <div
+                    data-field="baby_id"
+                    tabIndex={-1}
+                    aria-invalid={Boolean(stepErrors.baby_id)}
+                    className={`scroll-mt-24 scroll-mb-28 outline-none rounded-2xl ${
+                      stepErrors.baby_id ? "p-2 border border-rose-300 bg-rose-50/40" : ""
+                    }`}
+                  >
+                    <div className="grid sm:grid-cols-2 gap-4">
+                      {babies.map((b) => {
+                        const age = calculateAgeInMonths(b.birth_date);
+                        const isSelected = formData.babyId === String(b.id);
+                        return (
+                          <button
+                            key={b.id}
+                            type="button"
+                            onClick={() => {
+                              setFormData((prev) => ({
+                                ...prev,
+                                babyId: String(b.id),
+                                babyName: b.name,
+                                babyAge: String(age),
+                                notes: b.notes || "",
+                              }));
+                              clearStepError("baby_id");
+                            }}
+                            className={`p-4 border rounded-2xl cursor-pointer transition-all flex flex-col gap-2 text-left relative min-w-0 overflow-hidden ${
+                              isSelected
+                                ? "border-[#BE346E] bg-[#F9EBEF]/40 ring-1 ring-[#BE346E] shadow-sm"
+                                : "border-[#E8DFD8] hover:border-[#D7C9BE] bg-white"
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0 w-full">
+                              <div className="w-8 h-8 rounded-full bg-[#F9EBEF] text-[#BE346E] flex items-center justify-center font-bold text-xs uppercase shrink-0">
+                                {b.name.substring(0, 2)}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <h4 className="font-bold text-[#3A2622] text-sm truncate" title={b.name}>
+                                  {b.name}
+                                </h4>
+                                <p className="text-[#6E5D58] text-[10px] font-medium truncate">
+                                  Lahir: {new Date(b.birth_date).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}
+                                </p>
+                              </div>
                             </div>
-                            <div className="min-w-0 flex-1">
-                              <h4 className="font-bold text-[#3A2622] text-sm truncate" title={b.name}>
-                                {b.name}
-                              </h4>
-                              <p className="text-[#6E5D58] text-[10px] font-medium truncate">
-                                Lahir: {new Date(b.birth_date).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}
+                            <div className="text-xs text-[#6E5D58] font-semibold mt-1">
+                              Usia: <span className="text-[#BE346E]">{age} Bulan</span>
+                            </div>
+                            {b.notes && (
+                              <p
+                                className="text-[10px] text-[#6E5D58] italic line-clamp-2 break-words [overflow-wrap:anywhere] mt-1 border-t border-[#E8DFD8] pt-1 w-full"
+                                title={b.notes}
+                              >
+                                Catatan: {b.notes}
                               </p>
-                            </div>
-                          </div>
-                          <div className="text-xs text-[#6E5D58] font-semibold mt-1">
-                            Usia: <span className="text-[#BE346E]">{age} Bulan</span>
-                          </div>
-                          {b.notes && (
-                            <p
-                              className="text-[10px] text-[#6E5D58] italic line-clamp-2 break-words [overflow-wrap:anywhere] mt-1 border-t border-[#E8DFD8] pt-1"
-                              title={b.notes}
-                            >
-                              Catatan: {b.notes}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {stepErrors.baby_id && (
+                      <p role="alert" className="text-xs text-rose-600 mt-2 font-medium">
+                        {stepErrors.baby_id}
+                      </p>
+                    )}
                   </div>
                 )}
 
                 {babyProfileMode === "manual" && (
                   <div className="grid gap-5">
-                    <div>
+                    <div data-field="baby_name" className="scroll-mt-24 scroll-mb-28">
                       <div className="flex items-center justify-between mb-2">
-                        <label className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Nama Panggilan Anak</label>
+                        <label htmlFor="booking-baby-name" className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider">
+                          Nama Panggilan Anak
+                        </label>
                         <span className="text-[11px] text-[#6E5D58] tabular-nums">{formData.babyName.length}/60</span>
                       </div>
                       <div className="relative">
                         <User className="absolute left-4 top-3.5 text-[#6E5D58]" size={18} />
                         <input
+                          id="booking-baby-name"
+                          name="baby_name"
                           type="text"
                           maxLength={60}
                           placeholder="Contoh: Kenzie"
-                          className="input-glass pl-11"
+                          className={`input-glass pl-11 ${stepErrors.baby_name ? "!border-rose-400 focus:!border-rose-500" : ""}`}
                           value={formData.babyName}
-                          onChange={(e) =>
-                            setFormData({ ...formData, babyName: e.target.value.replace(/[^a-zA-Z\s'.-]/g, "").slice(0, 60) })
-                          }
+                          onChange={(e) => {
+                            setFormData({ ...formData, babyName: e.target.value.replace(/[^a-zA-Z\s'.-]/g, "").slice(0, 60) });
+                            clearStepError("baby_name");
+                          }}
+                          aria-invalid={Boolean(stepErrors.baby_name)}
+                          aria-describedby={stepErrors.baby_name ? "booking-baby-name-error" : undefined}
                         />
                       </div>
+                      {stepErrors.baby_name && (
+                        <p id="booking-baby-name-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                          {stepErrors.baby_name}
+                        </p>
+                      )}
                     </div>
-                    <div>
-                      <label className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider mb-2">Usia Anak (Bulan)</label>
+                    <div data-field="baby_age" className="scroll-mt-24 scroll-mb-28">
+                      <label htmlFor="booking-baby-age" className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider mb-2">
+                        Usia Anak (Bulan)
+                      </label>
                       <input
+                        id="booking-baby-age"
+                        name="baby_age"
                         type="number"
                         placeholder="Masukkan usia dalam bulan (mis. 6)"
-                        className="input-glass"
+                        className={`input-glass ${stepErrors.baby_age ? "!border-rose-400 focus:!border-rose-500" : ""}`}
                         value={formData.babyAge}
-                        onChange={(e) => setFormData({ ...formData, babyAge: e.target.value })}
+                        onChange={(e) => {
+                          setFormData({ ...formData, babyAge: e.target.value });
+                          clearStepError("baby_age");
+                        }}
                         min={1}
+                        aria-invalid={Boolean(stepErrors.baby_age)}
+                        aria-describedby={stepErrors.baby_age ? "booking-baby-age-error" : undefined}
                       />
+                      {stepErrors.baby_age && (
+                        <p id="booking-baby-age-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                          {stepErrors.baby_age}
+                        </p>
+                      )}
                     </div>
-                    <div>
+                    <div data-field="notes" className="scroll-mt-24 scroll-mb-28">
                       <div className="flex items-center justify-between mb-2">
-                        <label className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Pesan / Catatan Khusus (Opsional)</label>
+                        <label htmlFor="booking-notes" className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider">
+                          Pesan / Catatan Khusus (Opsional)
+                        </label>
                         <span className="text-[11px] text-[#6E5D58] tabular-nums">{formData.notes.length}/500</span>
                       </div>
                       <textarea
+                        id="booking-notes"
+                        name="notes"
                         rows={3}
                         maxLength={500}
                         placeholder="Misalnya kulit sensitif, alergi minyak tertentu, atau kondisi khusus..."
-                        className="input-glass resize-none py-2.5"
+                        className={`input-glass resize-none py-2.5 ${stepErrors.notes ? "!border-rose-400 focus:!border-rose-500" : ""}`}
                         value={formData.notes}
-                        onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                        onChange={(e) => {
+                          setFormData({ ...formData, notes: e.target.value });
+                          clearStepError("notes");
+                        }}
+                        aria-invalid={Boolean(stepErrors.notes)}
+                        aria-describedby={stepErrors.notes ? "booking-notes-error" : undefined}
                       />
+                      {stepErrors.notes && (
+                        <p id="booking-notes-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                          {stepErrors.notes}
+                        </p>
+                      )}
                     </div>
                   </div>
                 )}
 
                 {babyProfileMode === "create" && (
-                  <form onSubmit={handleCreateBabyProfile} className="flex flex-col gap-4 bg-[#FAF7F2] p-5 rounded-2xl border border-[#E8DFD8] text-left">
+                  <form
+                    ref={babyCreateFormRef}
+                    onSubmit={handleCreateBabyProfile}
+                    noValidate
+                    className="flex flex-col gap-4 bg-[#FAF7F2] p-5 rounded-2xl border border-[#E8DFD8] text-left"
+                  >
                     <h3 className="font-bold text-[#3A2622] text-sm mb-1 uppercase tracking-wider">Registrasi Profil Anak</h3>
                     <p className="text-xs text-[#6E5D58] mb-2">Data ini akan disimpan permanen agar bisa dipilih lagi di booking selanjutnya.</p>
-                    <div>
+                    {stepErrors.baby_id && (
+                      <p role="alert" className="text-xs text-rose-600 font-medium bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+                        {stepErrors.baby_id}
+                      </p>
+                    )}
+                    <div data-field="name" className="scroll-mt-24 scroll-mb-28">
                       <div className="flex items-center justify-between mb-2">
-                        <label className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Nama Lengkap Anak</label>
+                        <label htmlFor="create-baby-name" className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider">
+                          Nama Lengkap Anak
+                        </label>
                         <span className="text-[11px] text-[#6E5D58] tabular-nums">{newBabyData.name.length}/60</span>
                       </div>
                       <input
+                        id="create-baby-name"
+                        name="name"
                         type="text"
                         maxLength={60}
                         placeholder="Contoh: Kenzie"
-                        className="input-glass bg-white"
+                        className={`input-glass bg-white ${babyCreateErrors.name ? "!border-rose-400 focus:!border-rose-500" : ""}`}
                         value={newBabyData.name}
-                        onChange={(e) =>
-                          setNewBabyData({ ...newBabyData, name: e.target.value.replace(/[^a-zA-Z\s'.-]/g, "").slice(0, 60) })
-                        }
+                        onChange={(e) => {
+                          setNewBabyData({ ...newBabyData, name: e.target.value.replace(/[^a-zA-Z\s'.-]/g, "").slice(0, 60) });
+                          clearBabyCreateError("name");
+                        }}
+                        aria-invalid={Boolean(babyCreateErrors.name)}
+                        aria-describedby={babyCreateErrors.name ? "create-baby-name-error" : undefined}
                         required
                       />
+                      {babyCreateErrors.name && (
+                        <p id="create-baby-name-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                          {babyCreateErrors.name}
+                        </p>
+                      )}
                     </div>
-                    <div>
-                      <label className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider mb-2">Tanggal Lahir</label>
+                    <div data-field="birth_date" className="scroll-mt-24 scroll-mb-28">
+                      <label htmlFor="create-baby-birth-date" className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider mb-2">
+                        Tanggal Lahir
+                      </label>
                       <input
+                        id="create-baby-birth-date"
+                        name="birth_date"
                         type="date"
-                        className="input-glass bg-white"
+                        className={`input-glass bg-white ${babyCreateErrors.birth_date ? "!border-rose-400 focus:!border-rose-500" : ""}`}
                         value={newBabyData.birthDate}
-                        onChange={(e) => setNewBabyData({ ...newBabyData, birthDate: e.target.value })}
+                        onChange={(e) => {
+                          setNewBabyData({ ...newBabyData, birthDate: e.target.value });
+                          clearBabyCreateError("birth_date");
+                        }}
                         max={new Date().toISOString().split("T")[0]}
+                        aria-invalid={Boolean(babyCreateErrors.birth_date)}
+                        aria-describedby={babyCreateErrors.birth_date ? "create-baby-birth-date-error" : undefined}
                         required
                       />
+                      {babyCreateErrors.birth_date && (
+                        <p id="create-baby-birth-date-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                          {babyCreateErrors.birth_date}
+                        </p>
+                      )}
                     </div>
-                    <div>
+                    <div data-field="notes" className="scroll-mt-24 scroll-mb-28">
                       <div className="flex items-center justify-between mb-2">
-                        <label className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider">Pesan / Kondisi Kesehatan Khusus (Opsional)</label>
+                        <label htmlFor="create-baby-notes" className="block text-xs font-bold text-[#6E5D58] uppercase tracking-wider">
+                          Pesan / Kondisi Kesehatan Khusus (Opsional)
+                        </label>
                         <span className="text-[11px] text-[#6E5D58] tabular-nums">{newBabyData.notes.length}/500</span>
                       </div>
                       <textarea
+                        id="create-baby-notes"
+                        name="notes"
                         rows={2}
                         maxLength={500}
                         placeholder="Misal: Alergi lavender oil, kulit kering..."
-                        className="input-glass bg-white resize-none py-2"
+                        className={`input-glass bg-white resize-none py-2 ${babyCreateErrors.notes ? "!border-rose-400 focus:!border-rose-500" : ""}`}
                         value={newBabyData.notes}
-                        onChange={(e) => setNewBabyData({ ...newBabyData, notes: e.target.value })}
+                        onChange={(e) => {
+                          setNewBabyData({ ...newBabyData, notes: e.target.value });
+                          clearBabyCreateError("notes");
+                        }}
+                        aria-invalid={Boolean(babyCreateErrors.notes)}
+                        aria-describedby={babyCreateErrors.notes ? "create-baby-notes-error" : undefined}
                       />
+                      {babyCreateErrors.notes && (
+                        <p id="create-baby-notes-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                          {babyCreateErrors.notes}
+                        </p>
+                      )}
                     </div>
                     <button
                       type="submit"
@@ -1079,10 +1398,10 @@ export default function Booking() {
                 )}
 
                 {/* Input Alamat Pengiriman — selalu muncul di Step 3 */}
-                <div className="border-t border-[#E8DFD8] pt-5">
+                <div data-field="delivery_address" className="border-t border-[#E8DFD8] pt-5 scroll-mt-24 scroll-mb-28">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
                     <div>
-                      <label className="text-xs font-bold text-[#3A2622] uppercase tracking-wider flex items-center gap-1.5">
+                      <label htmlFor="booking-delivery-address" className="text-xs font-bold text-[#3A2622] uppercase tracking-wider flex items-center gap-1.5">
                         <MapPin size={14} className="text-[#BE346E]" /> Alamat Kunjungan (Home Visit)
                       </label>
                       <span className="text-[11px] text-[#6E5D58] block mt-0.5">
@@ -1106,13 +1425,27 @@ export default function Booking() {
                   </div>
 
                   <textarea
+                    id="booking-delivery-address"
+                    name="delivery_address"
                     rows={3}
                     maxLength={500}
                     placeholder="Contoh: Jl. Lawu No. 10, Tegalgede, Karanganyar (isi atau bagikan lokasi GPS jika Home Care, kosongkan jika datang ke studio)."
-                    className="input-glass w-full resize-none py-2.5 text-sm"
+                    className={`input-glass w-full resize-none py-2.5 text-sm ${
+                      stepErrors.delivery_address ? "!border-rose-400 focus:!border-rose-500" : ""
+                    }`}
                     value={formData.deliveryAddress}
-                    onChange={(e) => setFormData({ ...formData, deliveryAddress: e.target.value })}
+                    onChange={(e) => {
+                      setFormData({ ...formData, deliveryAddress: e.target.value });
+                      clearStepError("delivery_address");
+                    }}
+                    aria-invalid={Boolean(stepErrors.delivery_address)}
+                    aria-describedby={stepErrors.delivery_address ? "booking-delivery-address-error" : undefined}
                   />
+                  {stepErrors.delivery_address && (
+                    <p id="booking-delivery-address-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                      {stepErrors.delivery_address}
+                    </p>
+                  )}
                   <div className="flex justify-end mt-1">
                     <span className="text-[11px] text-[#6E5D58] tabular-nums">{formData.deliveryAddress.length}/500</span>
                   </div>
@@ -1240,7 +1573,10 @@ export default function Booking() {
             {step > 1 && (
               <button
                 type="button"
-                onClick={() => setStep(isMomTreatment && step === 4 ? 2 : step - 1)}
+                onClick={() => {
+                  setStepErrors({});
+                  goToStep(isMomTreatment && step === 4 ? 2 : step - 1);
+                }}
                 className="px-5 py-2.5 font-semibold text-sm border border-[#E8DFD8] text-[#6E5D58] hover:bg-[#F7F3EE] rounded-xl transition-all cursor-pointer"
                 disabled={isSubmitting}
               >

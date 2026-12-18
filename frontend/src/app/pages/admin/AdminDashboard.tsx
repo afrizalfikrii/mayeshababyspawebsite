@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   MagnifyingGlass as Search,
   X,
@@ -6,6 +6,8 @@ import {
 } from "@phosphor-icons/react";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
+import { extractLaravelErrors, type FieldErrorMap } from "@/lib/formErrors";
+import { useFormAutoScroll } from "@/hooks/useFormAutoScroll";
 import {
   adminGetServices,
   adminCreateService,
@@ -69,6 +71,9 @@ export default function AdminDashboard() {
     mode: "create" | "edit";
     data: ServiceFormState | null;
   }>({ isOpen: false, mode: "create", data: null });
+  const [serviceErrors, setServiceErrors] = useState<FieldErrorMap>({});
+  const serviceModalScrollRef = useRef<HTMLDivElement | null>(null);
+  const { scrollToFirstError } = useFormAutoScroll();
 
   // ── Reports & Analytics Filter State ────────────────────────────────────────
   const [reportPreset, setReportPreset] = useState<"all" | "today" | "week" | "month" | "year" | "custom">("all");
@@ -92,6 +97,8 @@ export default function AdminDashboard() {
     notes: string;
   }>({ isOpen: false, reservation: null, date: "", time: "", notes: "" });
   const [isRescheduling, setIsRescheduling] = useState(false);
+  const [rescheduleErrors, setRescheduleErrors] = useState<FieldErrorMap>({});
+  const rescheduleModalScrollRef = useRef<HTMLDivElement | null>(null);
 
   // ── Therapists State ────────────────────────────────────────────────────────
   const [therapists, setTherapists] = useState<Therapist[]>([]);
@@ -101,6 +108,8 @@ export default function AdminDashboard() {
     mode: "create" | "edit";
     data: Partial<Therapist> | null;
   }>({ isOpen: false, mode: "create", data: null });
+  const [therapistErrors, setTherapistErrors] = useState<FieldErrorMap>({});
+  const therapistModalScrollRef = useRef<HTMLDivElement | null>(null);
 
   // ── Stats State ─────────────────────────────────────────────────────────────
   const [stats, setStats] = useState({
@@ -478,10 +487,28 @@ export default function AdminDashboard() {
 
   const handleReschedule = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!rescheduleModal.reservation || !rescheduleModal.date || !rescheduleModal.time) {
-      toast.error("Mohon pilih tanggal dan jam baru.");
+    if (!rescheduleModal.reservation) return;
+
+    const clientErrors: FieldErrorMap = {};
+    if (!rescheduleModal.date) {
+      clientErrors.reservation_date = "Mohon pilih tanggal baru.";
+    }
+    if (!rescheduleModal.time) {
+      clientErrors.start_time = "Mohon pilih jam baru.";
+    }
+
+    if (Object.keys(clientErrors).length > 0) {
+      setRescheduleErrors(clientErrors);
+      toast.error(Object.values(clientErrors)[0]);
+      scrollToFirstError({
+        fieldErrors: clientErrors,
+        fieldOrder: ["reservation_date", "start_time", "notes"],
+        containerRef: rescheduleModalScrollRef,
+      });
       return;
     }
+
+    setRescheduleErrors({});
     setIsRescheduling(true);
     try {
       const targetReservation = rescheduleModal.reservation;
@@ -519,17 +546,33 @@ export default function AdminDashboard() {
         toast.success("Jadwal reservasi berhasil diubah.");
       }
 
+      setRescheduleErrors({});
       setRescheduleModal({ isOpen: false, reservation: null, date: "", time: "", notes: "" });
       fetchReservations();
       fetchStats();
-    } catch (err: any) {
-      toast.error(err.response?.data?.message ?? "Gagal mengubah jadwal reservasi.");
+    } catch (err: unknown) {
+      const extracted = extractLaravelErrors(err, {
+        fallbackMessage: "Gagal mengubah jadwal reservasi.",
+      });
+      const nextErrors: FieldErrorMap = { ...extracted.fieldErrors };
+      if (Object.keys(nextErrors).length === 0 && /slot|jam|jadwal|terapis/i.test(extracted.message)) {
+        nextErrors.start_time = extracted.message;
+      }
+      setRescheduleErrors(nextErrors);
+      toast.error(extracted.message);
+      scrollToFirstError({
+        fieldErrors: nextErrors,
+        fieldOrder: ["reservation_date", "start_time", "notes"],
+        containerRef: rescheduleModalScrollRef,
+        scrollToTopOnGeneral: true,
+      });
     } finally {
       setIsRescheduling(false);
     }
   };
 
   const openCreateServiceModal = () => {
+    setServiceErrors({});
     setServiceModal({ isOpen: true, mode: "create", data: { ...DEFAULT_SERVICE_FORM } });
   };
 
@@ -541,6 +584,7 @@ export default function AdminDashboard() {
         ? String(rawPrice)
         : String(Math.round(rawPrice));
 
+    setServiceErrors({});
     setServiceModal({
       isOpen: true,
       mode: "edit",
@@ -560,6 +604,20 @@ export default function AdminDashboard() {
 
   const updateServiceForm = (patch: Partial<ServiceFormState>) => {
     setServiceModal((prev) => (prev.data ? { ...prev, data: { ...prev.data, ...patch } } : prev));
+    const keys = Object.keys(patch);
+    if (keys.length > 0) {
+      setServiceErrors((prev) => {
+        const next = { ...prev };
+        let changed = false;
+        for (const k of keys) {
+          if (next[k]) {
+            delete next[k];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }
   };
 
   const handleSaveService = async (e: React.FormEvent) => {
@@ -574,39 +632,55 @@ export default function AdminDashboard() {
     const ageMinMonths = form.age_min_months.trim() === "" ? NaN : Number(form.age_min_months);
     const ageMaxMonths = form.age_max_months.trim() === "" ? null : Number(form.age_max_months);
 
-    if (!name || !description || !form.duration_minutes.trim() || !form.price.trim()) {
-      toast.error("Nama, deskripsi, durasi, dan harga layanan wajib diisi.");
-      return;
+    const clientErrors: FieldErrorMap = {};
+
+    if (!name) {
+      clientErrors.name = "Nama layanan wajib diisi.";
     }
-    if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 480) {
-      toast.error("Durasi layanan harus antara 1 hingga 480 menit.");
-      return;
-    }
-    if (Number.isNaN(price) || price < 0 || price > 99999999) {
-      toast.error("Harga layanan harus antara Rp 0 hingga Rp 99.999.999.");
-      return;
+    if (!description) {
+      clientErrors.description = "Deskripsi layanan wajib diisi.";
     }
     if (Number.isNaN(ageMinMonths) || !Number.isInteger(ageMinMonths) || ageMinMonths < 0) {
-      toast.error("Usia minimal (bulan) wajib diisi minimal 0.");
-      return;
+      clientErrors.age_min_months = "Usia minimal (bulan) wajib diisi minimal 0.";
+    } else if (form.category !== "mom_treatment" && form.is_active && ageMinMonths > 60) {
+      clientErrors.age_min_months = "Layanan bayi/anak aktif dibatasi maksimal 60 bulan (5 tahun).";
     }
+
     if (form.category !== "mom_treatment" && ageMaxMonths === null) {
-      toast.error("Layanan bayi/anak wajib memiliki batas usia maksimal (bulan).");
-      return;
+      clientErrors.age_max_months = "Layanan bayi/anak wajib memiliki batas usia maksimal (bulan).";
+    } else if (ageMaxMonths !== null && (!Number.isInteger(ageMaxMonths) || (!Number.isNaN(ageMinMonths) && ageMaxMonths < ageMinMonths))) {
+      clientErrors.age_max_months = "Usia maksimal harus lebih besar atau sama dengan usia minimal.";
+    } else if (form.category !== "mom_treatment" && form.is_active && ageMaxMonths !== null && ageMaxMonths > 60) {
+      clientErrors.age_max_months = "Layanan bayi/anak aktif dibatasi maksimal 60 bulan (5 tahun).";
     }
-    if (ageMaxMonths !== null && (!Number.isInteger(ageMaxMonths) || ageMaxMonths < ageMinMonths)) {
-      toast.error("Usia maksimal harus lebih besar atau sama dengan usia minimal.");
-      return;
+
+    if (!form.duration_minutes.trim() || !Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 480) {
+      clientErrors.duration_minutes = "Durasi layanan harus antara 1 hingga 480 menit.";
     }
-    if (
-      form.category !== "mom_treatment" &&
-      form.is_active &&
-      (ageMinMonths > 60 || (ageMaxMonths !== null && ageMaxMonths > 60))
-    ) {
-      toast.error("Layanan bayi/anak aktif dibatasi maksimal 60 bulan (5 tahun).");
+    if (!form.price.trim() || Number.isNaN(price) || price < 0 || price > 99999999) {
+      clientErrors.price = "Harga layanan harus antara Rp 0 hingga Rp 99.999.999.";
+    }
+
+    if (Object.keys(clientErrors).length > 0) {
+      setServiceErrors(clientErrors);
+      toast.error(Object.values(clientErrors)[0]);
+      scrollToFirstError({
+        fieldErrors: clientErrors,
+        fieldOrder: [
+          "name",
+          "description",
+          "category",
+          "age_min_months",
+          "age_max_months",
+          "duration_minutes",
+          "price",
+        ],
+        containerRef: serviceModalScrollRef,
+      });
       return;
     }
 
+    setServiceErrors({});
     const payload = {
       name,
       description,
@@ -626,10 +700,29 @@ export default function AdminDashboard() {
         await adminUpdateService(form.id!, payload);
         toast.success("Layanan berhasil diperbarui.");
       }
+      setServiceErrors({});
       setServiceModal({ isOpen: false, mode: "create", data: null });
       fetchServices();
-    } catch (err: any) {
-      toast.error(err.response?.data?.message ?? "Gagal menyimpan layanan.");
+    } catch (err: unknown) {
+      const extracted = extractLaravelErrors(err, {
+        fallbackMessage: "Gagal menyimpan layanan.",
+      });
+      setServiceErrors(extracted.fieldErrors);
+      toast.error(extracted.message);
+      scrollToFirstError({
+        fieldErrors: extracted.fieldErrors,
+        fieldOrder: [
+          "name",
+          "description",
+          "category",
+          "age_min_months",
+          "age_max_months",
+          "duration_minutes",
+          "price",
+        ],
+        containerRef: serviceModalScrollRef,
+        scrollToTopOnGeneral: true,
+      });
     }
   };
 
@@ -646,29 +739,49 @@ export default function AdminDashboard() {
 
   const handleSaveTherapist = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!therapistModal.data?.name) {
-      toast.error("Nama terapis wajib diisi.");
+    const cleanName = therapistModal.data?.name?.trim() ?? "";
+    if (!cleanName) {
+      const clientErrors = { name: "Nama terapis wajib diisi." };
+      setTherapistErrors(clientErrors);
+      toast.error(clientErrors.name);
+      scrollToFirstError({
+        fieldErrors: clientErrors,
+        fieldOrder: ["name"],
+        containerRef: therapistModalScrollRef,
+      });
       return;
     }
 
+    setTherapistErrors({});
     try {
       if (therapistModal.mode === "create") {
         await adminCreateTherapist({
-          name: therapistModal.data.name,
-          is_active: therapistModal.data.is_active ?? true,
+          name: cleanName,
+          is_active: therapistModal.data?.is_active ?? true,
         });
         toast.success("Terapis baru berhasil ditambahkan.");
       } else {
-        await adminUpdateTherapist(therapistModal.data.id!, {
-          name: therapistModal.data.name,
-          is_active: therapistModal.data.is_active,
+        await adminUpdateTherapist(therapistModal.data!.id!, {
+          name: cleanName,
+          is_active: therapistModal.data?.is_active,
         });
         toast.success("Data terapis berhasil diperbarui.");
       }
+      setTherapistErrors({});
       setTherapistModal({ isOpen: false, mode: "create", data: null });
       fetchTherapists();
-    } catch (err: any) {
-      toast.error(err.response?.data?.message ?? "Gagal menyimpan terapis.");
+    } catch (err: unknown) {
+      const extracted = extractLaravelErrors(err, {
+        fallbackMessage: "Gagal menyimpan terapis.",
+      });
+      setTherapistErrors(extracted.fieldErrors);
+      toast.error(extracted.message);
+      scrollToFirstError({
+        fieldErrors: extracted.fieldErrors,
+        fieldOrder: ["name"],
+        containerRef: therapistModalScrollRef,
+        scrollToTopOnGeneral: true,
+      });
     }
   };
 
@@ -850,15 +963,16 @@ export default function AdminDashboard() {
                 setProofImgError(false);
               }}
               onCompleteSession={(id) => handleVerify(id, "completed")}
-              onOpenReschedule={(r) =>
+              onOpenReschedule={(r) => {
+                setRescheduleErrors({});
                 setRescheduleModal({
                   isOpen: true,
                   reservation: r,
                   date: r.reservation_date,
                   time: r.start_time.substring(0, 5),
                   notes: "",
-                })
-              }
+                });
+              }}
             />
           ) : activeMenu === "services" ? (
             <ServicesTab
@@ -876,8 +990,14 @@ export default function AdminDashboard() {
               therapists={therapists}
               filteredTherapists={filteredTherapists}
               isLoading={isTherapistsLoading}
-              onOpenCreate={() => setTherapistModal({ isOpen: true, mode: "create", data: {} })}
-              onOpenEdit={(t) => setTherapistModal({ isOpen: true, mode: "edit", data: t })}
+              onOpenCreate={() => {
+                setTherapistErrors({});
+                setTherapistModal({ isOpen: true, mode: "create", data: {} });
+              }}
+              onOpenEdit={(t) => {
+                setTherapistErrors({});
+                setTherapistModal({ isOpen: true, mode: "edit", data: t });
+              }}
               onDelete={handleDeleteTherapist}
             />
           ) : (
@@ -945,7 +1065,12 @@ export default function AdminDashboard() {
           isOpen={serviceModal.isOpen}
           mode={serviceModal.mode}
           data={serviceModal.data}
-          onClose={() => setServiceModal({ isOpen: false, mode: "create", data: null })}
+          errors={serviceErrors}
+          modalScrollRef={serviceModalScrollRef}
+          onClose={() => {
+            setServiceErrors({});
+            setServiceModal({ isOpen: false, mode: "create", data: null });
+          }}
           onUpdateForm={updateServiceForm}
           onSubmit={handleSaveService}
         />
@@ -954,10 +1079,23 @@ export default function AdminDashboard() {
           isOpen={therapistModal.isOpen}
           mode={therapistModal.mode}
           data={therapistModal.data}
-          onClose={() => setTherapistModal({ isOpen: false, mode: "create", data: null })}
-          onChangeData={(patch) =>
-            setTherapistModal((prev) => ({ ...prev, data: { ...prev.data, ...patch } }))
-          }
+          errors={therapistErrors}
+          modalScrollRef={therapistModalScrollRef}
+          onClose={() => {
+            setTherapistErrors({});
+            setTherapistModal({ isOpen: false, mode: "create", data: null });
+          }}
+          onChangeData={(patch) => {
+            setTherapistModal((prev) => ({ ...prev, data: { ...prev.data, ...patch } }));
+            if ("name" in patch) {
+              setTherapistErrors((prev) => {
+                if (!prev.name) return prev;
+                const next = { ...prev };
+                delete next.name;
+                return next;
+              });
+            }
+          }}
           onSubmit={handleSaveTherapist}
         />
 
@@ -968,12 +1106,39 @@ export default function AdminDashboard() {
           time={rescheduleModal.time}
           notes={rescheduleModal.notes}
           isSubmitting={isRescheduling}
-          onClose={() =>
-            setRescheduleModal({ isOpen: false, reservation: null, date: "", time: "", notes: "" })
-          }
-          onChangeDate={(date) => setRescheduleModal((prev) => ({ ...prev, date }))}
-          onChangeTime={(time) => setRescheduleModal((prev) => ({ ...prev, time }))}
-          onChangeNotes={(notes) => setRescheduleModal((prev) => ({ ...prev, notes }))}
+          errors={rescheduleErrors}
+          modalScrollRef={rescheduleModalScrollRef}
+          onClose={() => {
+            setRescheduleErrors({});
+            setRescheduleModal({ isOpen: false, reservation: null, date: "", time: "", notes: "" });
+          }}
+          onChangeDate={(date) => {
+            setRescheduleModal((prev) => ({ ...prev, date }));
+            setRescheduleErrors((prev) => {
+              if (!prev.reservation_date) return prev;
+              const next = { ...prev };
+              delete next.reservation_date;
+              return next;
+            });
+          }}
+          onChangeTime={(time) => {
+            setRescheduleModal((prev) => ({ ...prev, time }));
+            setRescheduleErrors((prev) => {
+              if (!prev.start_time) return prev;
+              const next = { ...prev };
+              delete next.start_time;
+              return next;
+            });
+          }}
+          onChangeNotes={(notes) => {
+            setRescheduleModal((prev) => ({ ...prev, notes }));
+            setRescheduleErrors((prev) => {
+              if (!prev.notes) return prev;
+              const next = { ...prev };
+              delete next.notes;
+              return next;
+            });
+          }}
           onSubmit={handleReschedule}
         />
       </div>

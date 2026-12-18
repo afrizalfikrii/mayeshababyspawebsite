@@ -1,3 +1,4 @@
+import type { RefObject } from "react";
 import {
   CalendarBlank as Calendar,
   X,
@@ -6,6 +7,7 @@ import {
 } from "@phosphor-icons/react";
 import { motion, AnimatePresence } from "motion/react";
 import type { Reservation } from "@/types/api.types";
+import type { FieldErrorMap } from "@/lib/formErrors";
 import { getWaLinkFromPhone } from "../adminHelpers";
 
 interface AdminRescheduleModalProps {
@@ -15,6 +17,8 @@ interface AdminRescheduleModalProps {
   time: string;
   notes: string;
   isSubmitting: boolean;
+  errors?: FieldErrorMap;
+  modalScrollRef?: RefObject<HTMLDivElement | null>;
   onClose: () => void;
   onChangeDate: (date: string) => void;
   onChangeTime: (time: string) => void;
@@ -29,6 +33,8 @@ export default function AdminRescheduleModal({
   time,
   notes,
   isSubmitting,
+  errors = {},
+  modalScrollRef,
   onClose,
   onChangeDate,
   onChangeTime,
@@ -47,6 +53,7 @@ export default function AdminRescheduleModal({
             className="absolute inset-0 bg-[#3A2622]/55 backdrop-blur-sm"
           />
           <motion.div
+            ref={modalScrollRef}
             initial={{ opacity: 0, scale: 0.95, y: 15 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 15 }}
@@ -109,28 +116,43 @@ export default function AdminRescheduleModal({
               </div>
             </div>
 
-            <form onSubmit={onSubmit} className="flex flex-col gap-4">
-              <div>
-                <label className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">
+            <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+              <div data-field="reservation_date" className="scroll-mt-4 scroll-mb-4">
+                <label htmlFor="admin-reschedule-date" className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">
                   Tanggal Baru <span className="text-[#BE346E]">*</span>
                 </label>
                 <input
+                  id="admin-reschedule-date"
+                  name="reservation_date"
                   type="date"
-                  className="input-glass w-full"
+                  className={`input-glass w-full ${
+                    errors.reservation_date ? "!border-rose-400 focus:!border-rose-500" : ""
+                  }`}
                   value={date}
                   onChange={(e) => onChangeDate(e.target.value)}
+                  aria-invalid={Boolean(errors.reservation_date)}
+                  aria-describedby={errors.reservation_date ? "admin-reschedule-date-error" : undefined}
                   required
                 />
+                {errors.reservation_date && (
+                  <p id="admin-reschedule-date-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                    {errors.reservation_date}
+                  </p>
+                )}
               </div>
 
-              <div>
-                <label className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">
+              <div data-field="start_time" className="scroll-mt-4 scroll-mb-4">
+                <label htmlFor="admin-reschedule-time" className="text-xs font-bold text-[#6E5D58] uppercase block mb-1.5">
                   Jam Mulai Baru <span className="text-[#BE346E]">*</span>
                 </label>
                 <select
-                  className="input-glass w-full"
+                  id="admin-reschedule-time"
+                  name="start_time"
+                  className={`input-glass w-full ${errors.start_time ? "!border-rose-400 focus:!border-rose-500" : ""}`}
                   value={time}
                   onChange={(e) => onChangeTime(e.target.value)}
+                  aria-invalid={Boolean(errors.start_time)}
+                  aria-describedby={errors.start_time ? "admin-reschedule-time-error" : undefined}
                   required
                 >
                   <option value="">-- Pilih Jam Baru --</option>
@@ -148,23 +170,39 @@ export default function AdminRescheduleModal({
                     );
                   })}
                 </select>
+                {errors.start_time && (
+                  <p id="admin-reschedule-time-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                    {errors.start_time}
+                  </p>
+                )}
               </div>
 
-              <div>
+              <div data-field="notes" className="scroll-mt-4 scroll-mb-4">
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-bold text-[#6E5D58] uppercase block">
+                  <label htmlFor="admin-reschedule-notes" className="text-xs font-bold text-[#6E5D58] uppercase block">
                     Alasan / Catatan Reschedule (Opsional)
                   </label>
                   <span className="text-[11px] text-[#6E5D58] tabular-nums">{notes.length}/500</span>
                 </div>
                 <textarea
+                  id="admin-reschedule-notes"
+                  name="notes"
                   rows={2}
                   maxLength={500}
                   placeholder="Misal: Permintaan pelanggan via WA karena bayi demam..."
-                  className="input-glass w-full resize-none py-2"
+                  className={`input-glass w-full resize-none py-2 ${
+                    errors.notes ? "!border-rose-400 focus:!border-rose-500" : ""
+                  }`}
                   value={notes}
                   onChange={(e) => onChangeNotes(e.target.value.slice(0, 500))}
+                  aria-invalid={Boolean(errors.notes)}
+                  aria-describedby={errors.notes ? "admin-reschedule-notes-error" : undefined}
                 />
+                {errors.notes && (
+                  <p id="admin-reschedule-notes-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                    {errors.notes}
+                  </p>
+                )}
               </div>
 
               <div className="flex gap-3 justify-end mt-2">

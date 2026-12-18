@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CircleNotch as Loader2, X } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 import { updateProfile } from "@/services/auth.service";
+import { extractLaravelErrors, type FieldErrorMap } from "@/lib/formErrors";
+import { useFormAutoScroll } from "@/hooks/useFormAutoScroll";
 
 interface EditProfileModalProps {
   isOpen: boolean;
@@ -15,7 +17,11 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
   const [phoneNumber, setPhoneNumber] = useState("");
   const [address, setAddress] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrorMap>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const alertRef = useRef<HTMLDivElement | null>(null);
+  const { scrollToFirstError } = useFormAutoScroll();
 
   const isAdmin = user?.role === "admin";
 
@@ -25,6 +31,7 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
     setPhoneNumber(user.phone_number || "");
     setAddress(user.address || "");
     setErrorMessage(null);
+    setFieldErrors({});
   }, [isOpen, user]);
 
   useEffect(() => {
@@ -52,7 +59,27 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
   const handleClose = () => {
     if (isSubmitting) return;
     setErrorMessage(null);
+    setFieldErrors({});
     onClose();
+  };
+
+  const clearFieldError = (field: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const triggerModalErrorScroll = (nextErrors: FieldErrorMap) => {
+    scrollToFirstError({
+      fieldErrors: nextErrors,
+      fieldOrder: ["name", "phone_number", "address"],
+      containerRef: scrollContainerRef,
+      alertRef,
+      scrollToTopOnGeneral: true,
+    });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -62,35 +89,35 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
     const trimmedName = name.trim();
     const trimmedPhone = phoneNumber.trim();
     const trimmedAddress = address.trim();
+    const clientErrors: FieldErrorMap = {};
 
     if (!trimmedName) {
-      setErrorMessage("Nama lengkap wajib diisi.");
-      return;
-    }
-
-    if (trimmedName.length > 80) {
-      setErrorMessage("Nama lengkap maksimal 80 karakter.");
-      return;
+      clientErrors.name = "Nama lengkap wajib diisi.";
+    } else if (trimmedName.length > 80) {
+      clientErrors.name = "Nama lengkap maksimal 80 karakter.";
     }
 
     if (!isAdmin && !trimmedPhone) {
-      setErrorMessage("Nomor WhatsApp / HP wajib diisi.");
-      return;
-    }
-
-    if (trimmedPhone) {
+      clientErrors.phone_number = "Nomor WhatsApp / HP wajib diisi.";
+    } else if (trimmedPhone) {
       const digitsOnly = trimmedPhone.replace(/\D/g, "");
       if (!/^[0-9+\-\s]+$/.test(trimmedPhone) || digitsOnly.length < 9 || trimmedPhone.length > 20) {
-        setErrorMessage("Masukkan nomor WhatsApp / HP yang valid (9–20 karakter angka).");
-        return;
+        clientErrors.phone_number = "Masukkan nomor WhatsApp / HP yang valid (9–20 karakter angka).";
       }
     }
 
-    if (trimmedAddress.length > 500) {
-      setErrorMessage("Alamat rumah maksimal 500 karakter.");
+    if (!isAdmin && trimmedAddress.length > 500) {
+      clientErrors.address = "Alamat rumah maksimal 500 karakter.";
+    }
+
+    if (Object.keys(clientErrors).length > 0) {
+      setFieldErrors(clientErrors);
+      setErrorMessage(Object.values(clientErrors)[0]);
+      triggerModalErrorScroll(clientErrors);
       return;
     }
 
+    setFieldErrors({});
     setIsSubmitting(true);
     try {
       const updatedUser = await updateProfile({
@@ -101,12 +128,14 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
       setUser(updatedUser);
       toast.success("Profil akun berhasil diperbarui.");
       onClose();
-    } catch (err: any) {
-      const errors = err?.response?.data?.errors as Record<string, string[]> | undefined;
-      const firstFieldError = errors ? Object.values(errors).flat()[0] : null;
-      const msg = firstFieldError || err?.response?.data?.message || "Gagal memperbarui profil akun.";
-      setErrorMessage(msg);
-      toast.error(msg);
+    } catch (err: unknown) {
+      const extracted = extractLaravelErrors(err, {
+        fallbackMessage: "Gagal memperbarui profil akun.",
+      });
+      setFieldErrors(extracted.fieldErrors);
+      setErrorMessage(extracted.message);
+      toast.error(extracted.message);
+      triggerModalErrorScroll(extracted.status === 429 ? {} : extracted.fieldErrors);
     } finally {
       setIsSubmitting(false);
     }
@@ -143,12 +172,14 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
-          <div className="overflow-y-auto px-5 sm:px-6 py-5 flex flex-col gap-4 text-left">
+        <form onSubmit={handleSubmit} noValidate className="flex flex-col flex-1 min-h-0">
+          <div ref={scrollContainerRef} className="overflow-y-auto px-5 sm:px-6 py-5 flex flex-col gap-4 text-left">
             {errorMessage && (
               <div
+                ref={alertRef}
+                tabIndex={-1}
                 role="alert"
-                className="rounded-xl border border-[#BE346E]/30 bg-[#F9EBEF] px-3.5 py-2.5 text-sm text-[#9F285B]"
+                className="rounded-xl border border-[#BE346E]/30 bg-[#F9EBEF] px-3.5 py-2.5 text-sm text-[#9F285B] outline-none"
               >
                 {errorMessage}
               </div>
@@ -171,7 +202,7 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
               />
             </div>
 
-            <div>
+            <div data-field="name" className="scroll-mt-4 scroll-mb-4">
               <div className="flex items-center justify-between mb-1.5">
                 <label
                   htmlFor="edit-profile-name"
@@ -183,18 +214,29 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
               </div>
               <input
                 id="edit-profile-name"
+                name="name"
                 type="text"
                 autoComplete="name"
                 maxLength={80}
                 placeholder="Masukkan nama lengkap"
-                className="input-glass"
+                className={`input-glass ${fieldErrors.name ? "!border-rose-400 focus:!border-rose-500" : ""}`}
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  clearFieldError("name");
+                }}
+                aria-invalid={Boolean(fieldErrors.name)}
+                aria-describedby={fieldErrors.name ? "edit-profile-name-error" : undefined}
                 required
               />
+              {fieldErrors.name && (
+                <p id="edit-profile-name-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                  {fieldErrors.name}
+                </p>
+              )}
             </div>
 
-            <div>
+            <div data-field="phone_number" className="scroll-mt-4 scroll-mb-4">
               <label
                 htmlFor="edit-profile-phone"
                 className="block text-xs font-semibold text-[#3A2622] mb-1.5"
@@ -203,23 +245,34 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
               </label>
               <input
                 id="edit-profile-phone"
+                name="phone_number"
                 type="tel"
                 inputMode="tel"
                 autoComplete="tel"
                 maxLength={20}
                 placeholder="Contoh: 081234567890"
-                className="input-glass"
+                className={`input-glass ${fieldErrors.phone_number ? "!border-rose-400 focus:!border-rose-500" : ""}`}
                 value={phoneNumber}
-                onChange={(e) => setPhoneNumber(e.target.value.replace(/[^0-9+\-\s]/g, ""))}
+                onChange={(e) => {
+                  setPhoneNumber(e.target.value.replace(/[^0-9+\-\s]/g, ""));
+                  clearFieldError("phone_number");
+                }}
+                aria-invalid={Boolean(fieldErrors.phone_number)}
+                aria-describedby={fieldErrors.phone_number ? "edit-profile-phone-error" : undefined}
                 required={!isAdmin}
               />
+              {fieldErrors.phone_number && (
+                <p id="edit-profile-phone-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                  {fieldErrors.phone_number}
+                </p>
+              )}
               <p className="text-[11px] text-[#6E5D58] mt-1">
                 Digunakan untuk konfirmasi reservasi dan pengingat jadwal perawatan.
               </p>
             </div>
 
             {!isAdmin && (
-              <div>
+              <div data-field="address" className="scroll-mt-4 scroll-mb-4">
                 <div className="flex items-center justify-between mb-1.5">
                   <label
                     htmlFor="edit-profile-address"
@@ -231,13 +284,24 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
                 </div>
                 <textarea
                   id="edit-profile-address"
+                  name="address"
                   rows={3}
                   maxLength={500}
                   placeholder="Jalan, RT/RW, Kelurahan, Kecamatan, patokan rumah untuk Home Care..."
-                  className="input-glass resize-none"
+                  className={`input-glass resize-none ${fieldErrors.address ? "!border-rose-400 focus:!border-rose-500" : ""}`}
                   value={address}
-                  onChange={(e) => setAddress(e.target.value)}
+                  onChange={(e) => {
+                    setAddress(e.target.value);
+                    clearFieldError("address");
+                  }}
+                  aria-invalid={Boolean(fieldErrors.address)}
+                  aria-describedby={fieldErrors.address ? "edit-profile-address-error" : undefined}
                 />
+                {fieldErrors.address && (
+                  <p id="edit-profile-address-error" role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                    {fieldErrors.address}
+                  </p>
+                )}
               </div>
             )}
           </div>
